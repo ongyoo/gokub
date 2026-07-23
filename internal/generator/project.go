@@ -2,6 +2,7 @@ package generator
 
 import (
 	"fmt"
+	"go/format"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -135,7 +136,7 @@ func AddFeature(root, feature, name string) error {
 	}
 	switch feature {
 	case "crud":
-		return addCRUD(root, name)
+		return addCRUD(root, name, "")
 	case "kafka", "rabbitmq", "nats":
 		return wireMessaging(root, feature)
 	case "auth", "redis", "postgres", "mongodb", "grpc", "cron", "email", "websocket", "otel", "outbox":
@@ -153,9 +154,19 @@ func AddFeature(root, feature, name string) error {
 	}
 }
 
-func addCRUD(root, name string) error {
+// AddCRUD generates a domain module for name. fieldsSpec is an optional
+// "name:type[:validate],..." list; empty uses the default Name/Price fields.
+func AddCRUD(root, name, fieldsSpec string) error {
+	return addCRUD(root, name, fieldsSpec)
+}
+
+func addCRUD(root, name, fieldsSpec string) error {
 	if !resourceNamePattern.MatchString(name) {
 		return fmt.Errorf("resource name %q must contain only letters, numbers, hyphens, or underscores", name)
+	}
+	fields, err := parseFields(fieldsSpec)
+	if err != nil {
+		return err
 	}
 	m, err := manifest.Read(filepath.Join(root, manifest.FileName))
 	if err != nil {
@@ -182,11 +193,11 @@ func addCRUD(root, name string) error {
 
 	dir := filepath.Join(root, "internal", pkg)
 	files := map[string]string{
-		filepath.Join(dir, "model.go"):        kitModelFile(pkg, typeName, database),
-		filepath.Join(dir, "repository.go"):   kitRepositoryFile(pkg, typeName, database),
+		filepath.Join(dir, "model.go"):        kitModelFile(pkg, typeName, database, fields),
+		filepath.Join(dir, "repository.go"):   kitRepositoryFile(pkg, typeName, database, fields),
 		filepath.Join(dir, "service.go"):      kitServiceFile(m.Module, pkg, typeName),
 		filepath.Join(dir, "service_test.go"): kitServiceTestFile(pkg, typeName),
-		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName),
+		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName, fields),
 		filepath.Join(dir, "router.go"):       kitRouterFile(framework, pkg),
 	}
 	for path, content := range shared {
@@ -217,6 +228,11 @@ func writeNew(path, content string) error {
 	}
 	if _, err := os.Stat(path); err == nil {
 		return nil
+	}
+	if strings.HasSuffix(path, ".go") {
+		if formatted, err := format.Source([]byte(content)); err == nil {
+			content = string(formatted)
+		}
 	}
 	return os.WriteFile(path, []byte(content), 0o644)
 }

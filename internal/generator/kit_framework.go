@@ -43,16 +43,17 @@ func kitMiddlewareFile(framework string) string {
 	}
 }
 
-func kitHandlerFile(module, framework, domain, typeName string) string {
+func kitHandlerFile(module, framework, domain, typeName string, fields []Field) string {
+	assign := fieldAssignments(fields)
 	switch framework {
 	case "fiber":
-		return kitFiberHandler(module, domain, typeName)
+		return kitFiberHandler(module, domain, typeName, assign)
 	case "fiber-v2":
-		return kitFiberV2Handler(module, domain, typeName)
+		return kitFiberV2Handler(module, domain, typeName, assign)
 	case "echo":
-		return kitEchoHandler(module, domain, typeName)
+		return kitEchoHandler(module, domain, typeName, assign)
 	default:
-		return kitGinHandler(module, domain, typeName)
+		return kitGinHandler(module, domain, typeName, assign)
 	}
 }
 
@@ -684,7 +685,7 @@ func corsOrigin() string {
 // internal/<domain>/handler.go and router.go
 // ---------------------------------------------------------------------------
 
-func kitFiberHandler(module, domain, typeName string) string {
+func kitFiberHandler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
@@ -749,7 +750,7 @@ func (h Handler) Create(c fiber.Ctx) error {
 	if err := validator.Struct(req); err != nil {
 		return fail(c, http.StatusBadRequest, err.Error())
 	}
-	item := %[3]s{Name: req.Name, Price: req.Price}
+	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Context(), &item); err != nil {
 		return fail(c, http.StatusInternalServerError, err.Error())
 	}
@@ -821,7 +822,7 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
-`, module, domain, typeName, requestTypeName(typeName))
+`, module, domain, typeName, requestTypeName(typeName), assign)
 }
 
 func kitFiberRouter(domain string) string {
@@ -844,7 +845,7 @@ func SetRoutes(router fiber.Router, h Handler, middlewares ...fiber.Handler) {
 `, domain)
 }
 
-func kitGinHandler(module, domain, typeName string) string {
+func kitGinHandler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
@@ -912,7 +913,7 @@ func (h Handler) Create(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	item := %[3]s{Name: req.Name, Price: req.Price}
+	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Request.Context(), &item); err != nil {
 		fail(c, http.StatusInternalServerError, err.Error())
 		return
@@ -989,7 +990,7 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
-`, module, domain, typeName, requestTypeName(typeName))
+`, module, domain, typeName, requestTypeName(typeName), assign)
 }
 
 func kitGinRouter(domain string) string {
@@ -1010,7 +1011,7 @@ func SetRoutes(group *gin.RouterGroup, h Handler, middlewares ...gin.HandlerFunc
 `, domain)
 }
 
-func kitEchoHandler(module, domain, typeName string) string {
+func kitEchoHandler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
@@ -1075,7 +1076,7 @@ func (h Handler) Create(c echo.Context) error {
 	if err := validator.Struct(req); err != nil {
 		return fail(c, http.StatusBadRequest, err.Error())
 	}
-	item := %[3]s{Name: req.Name, Price: req.Price}
+	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Request().Context(), &item); err != nil {
 		return fail(c, http.StatusInternalServerError, err.Error())
 	}
@@ -1147,7 +1148,7 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
-`, module, domain, typeName, requestTypeName(typeName))
+`, module, domain, typeName, requestTypeName(typeName), assign)
 }
 
 func kitEchoRouter(domain string) string {
@@ -1364,7 +1365,7 @@ func corsOrigin() string {
 `
 }
 
-func kitFiberV2Handler(module, domain, typeName string) string {
+func kitFiberV2Handler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
@@ -1426,7 +1427,7 @@ func (h Handler) Create(c *fiber.Ctx) error {
 	if err := validator.Struct(req); err != nil {
 		return fail(c, http.StatusBadRequest, err.Error())
 	}
-	item := %[3]s{Name: req.Name, Price: req.Price}
+	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Context(), &item); err != nil {
 		return fail(c, http.StatusInternalServerError, err.Error())
 	}
@@ -1494,7 +1495,7 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
-`, module, domain, typeName, requestTypeName(typeName))
+`, module, domain, typeName, requestTypeName(typeName), assign)
 }
 
 func kitFiberV2Router(domain string) string {

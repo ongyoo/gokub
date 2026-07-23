@@ -131,6 +131,7 @@ func newKitProject(root string, m manifest.Manifest) error {
 	typeName := "Example"
 	service := serviceName(m.Name)
 	database := normalizeDatabase(m.Database)
+	fields := defaultFields()
 	encryptionKey := generateEncryptionKey()
 
 	target := filepath.Join(root, m.Name)
@@ -172,11 +173,11 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"internal/app/app.go":                     kitAppFile(service),
 		"internal/app/events/publisher.go":        kitEventsPublisherFile(),
 		"internal/app/events/contracts.go":        kitEventsContractsFile(),
-		"internal/" + domain + "/model.go":        kitModelFile(domain, typeName, database),
-		"internal/" + domain + "/repository.go":   kitRepositoryFile(domain, typeName, database),
+		"internal/" + domain + "/model.go":        kitModelFile(domain, typeName, database, fields),
+		"internal/" + domain + "/repository.go":   kitRepositoryFile(domain, typeName, database, fields),
 		"internal/" + domain + "/service.go":      kitServiceFile(m.Module, domain, typeName),
 		"internal/" + domain + "/service_test.go": kitServiceTestFile(domain, typeName),
-		"internal/" + domain + "/handler.go":      kitHandlerFile(m.Module, m.Framework, domain, typeName),
+		"internal/" + domain + "/handler.go":      kitHandlerFile(m.Module, m.Framework, domain, typeName, fields),
 		"internal/" + domain + "/router.go":       kitRouterFile(m.Framework, domain),
 		"pkg/api/response.go":                     kitAPIResponseFile(),
 		"pkg/crypto/crypto.go":                    kitCryptoFile(),
@@ -688,20 +689,15 @@ const (
 `
 }
 
-func kitModelFile(pkg, typeName, database string) string {
+func kitModelFile(pkg, typeName, database string, fields []Field) string {
 	idTag := "json:\"id\" gorm:\"type:uuid;primaryKey\""
-	nameTag := "json:\"name\" gorm:\"not null\""
-	priceTag := "json:\"price\""
 	createdTag := "json:\"createdAt\""
 	updatedTag := "json:\"updatedAt\""
 	if database == "pgx" {
 		idTag = "json:\"id\""
-		nameTag = "json:\"name\""
 	}
 	if database == "mongodb" {
 		idTag = "json:\"id\" bson:\"_id,omitempty\""
-		nameTag = "json:\"name\" bson:\"name\""
-		priceTag = "json:\"price\" bson:\"price\""
 		createdTag = "json:\"createdAt\" bson:\"createdAt\""
 		updatedTag = "json:\"updatedAt\" bson:\"updatedAt\""
 	}
@@ -711,11 +707,10 @@ import "time"
 
 // %[2]s is the domain entity persisted by this module.
 type %[2]s struct {
-	ID        string    `+tick+`%[4]s`+tick+`
-	Name      string    `+tick+`%[5]s`+tick+`
-	Price     float64   `+tick+`%[6]s`+tick+`
-	CreatedAt time.Time `+tick+`%[7]s`+tick+`
-	UpdatedAt time.Time `+tick+`%[8]s`+tick+`
+	ID string `+tick+`%[4]s`+tick+`
+%[5]s
+	CreatedAt time.Time `+tick+`%[6]s`+tick+`
+	UpdatedAt time.Time `+tick+`%[7]s`+tick+`
 }
 
 // Query captures listing, filtering, and pagination options.
@@ -727,18 +722,21 @@ type Query struct {
 
 // %[3]s is the validated write payload for create and update handlers.
 type %[3]s struct {
-	Name  string  `+tick+`json:"name" validate:"required,min=2,max=120"`+tick+`
-	Price float64 `+tick+`json:"price" validate:"gte=0"`+tick+`
+%[8]s
 }
-`, pkg, typeName, requestTypeName(typeName), idTag, nameTag, priceTag, createdTag, updatedTag)
+`, pkg, typeName, requestTypeName(typeName), idTag, modelFieldLines(fields, database), createdTag, updatedTag, requestFieldLines(fields))
 }
 
-func kitRepositoryFile(pkg, typeName, database string) string {
+func kitRepositoryFile(pkg, typeName, database string, fields []Field) string {
 	if database == "mongodb" {
-		return kitMongoRepositoryFile(pkg, typeName)
+		return kitMongoRepositoryFile(pkg, typeName, fields)
 	}
 	if database == "pgx" {
-		return kitPgxRepositoryFile(pkg, typeName)
+		return kitPgxRepositoryFile(pkg, typeName, fields)
+	}
+	searchGorm := ""
+	if col := searchColumn(fields); col != "" {
+		searchGorm = "if q.Search != \"\" {\n\t\ttx = tx.Where(\"" + col + " ILIKE ?\", \"%\"+q.Search+\"%\")\n\t}"
 	}
 	return fmt.Sprintf(`package %[1]s
 
@@ -773,9 +771,7 @@ func (r *repository) AutoMigrate(ctx context.Context) error {
 
 func (r *repository) List(ctx context.Context, q Query) ([]%[2]s, int64, error) {
 	tx := r.db.WithContext(ctx).Model(&%[2]s{})
-	if q.Search != "" {
-		tx = tx.Where("name ILIKE ?", "%%"+q.Search+"%%")
-	}
+	%[3]s
 	var total int64
 	if err := tx.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -809,10 +805,16 @@ func (r *repository) Update(ctx context.Context, id string, updates map[string]a
 func (r *repository) Delete(ctx context.Context, id string) error {
 	return r.db.WithContext(ctx).Delete(&%[2]s{}, "id = ?", id).Error
 }
-`, pkg, typeName)
+`, pkg, typeName, searchGorm)
 }
 
-func kitMongoRepositoryFile(pkg, typeName string) string {
+func kitMongoRepositoryFile(pkg, typeName string, fields []Field) string {
+	autoMigrate := "return nil"
+	searchMongo := ""
+	if col := searchColumn(fields); col != "" {
+		autoMigrate = "_, err := r.col.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: \"" + col + "\", Value: 1}}})\n\treturn err"
+		searchMongo = "if q.Search != \"\" {\n\t\tfilter[\"" + col + "\"] = bson.M{\"$regex\": q.Search, \"$options\": \"i\"}\n\t}"
+	}
 	return fmt.Sprintf(`package %[1]s
 
 import (
@@ -845,15 +847,12 @@ func NewRepository(db *mongo.Database) Repository {
 
 // AutoMigrate ensures indexes for the collection.
 func (r *repository) AutoMigrate(ctx context.Context) error {
-	_, err := r.col.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "name", Value: 1}}})
-	return err
+	%[3]s
 }
 
 func (r *repository) List(ctx context.Context, q Query) ([]%[2]s, int64, error) {
 	filter := bson.M{}
-	if q.Search != "" {
-		filter["name"] = bson.M{"$regex": q.Search, "$options": "i"}
-	}
+	%[4]s
 	total, err := r.col.CountDocuments(ctx, filter)
 	if err != nil {
 		return nil, 0, err
@@ -896,11 +895,92 @@ func (r *repository) Delete(ctx context.Context, id string) error {
 	_, err := r.col.DeleteOne(ctx, bson.M{"_id": id})
 	return err
 }
-`, pkg, typeName)
+`, pkg, typeName, autoMigrate, searchMongo)
 }
 
-func kitPgxRepositoryFile(pkg, typeName string) string {
-	return fmt.Sprintf(`package %[1]s
+func kitPgxRepositoryFile(pkg, typeName string, fields []Field) string {
+	table := pkg + "s"
+	cols := pgxColumnList(fields)
+	scan := pgxScanTargets(fields)
+	searchCol := searchColumn(fields)
+
+	var list string
+	if searchCol != "" {
+		list = `func (r *repository) List(ctx context.Context, q Query) ([]` + typeName + `, int64, error) {
+	pattern := "%"
+	if q.Search != "" {
+		pattern = "%" + q.Search + "%"
+	}
+	var total int64
+	if err := r.pool.QueryRow(ctx, "SELECT count(*) FROM ` + table + ` WHERE ` + searchCol + ` ILIKE $1", pattern).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.pool.Query(ctx, "SELECT ` + cols + ` FROM ` + table + ` WHERE ` + searchCol + ` ILIKE $1 ORDER BY created_at DESC OFFSET $2 LIMIT $3", pattern, (q.Page-1)*q.PageSize, q.PageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []` + typeName + `{}
+	for rows.Next() {
+		var item ` + typeName + `
+		if err := rows.Scan(` + scan + `); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, item)
+	}
+	return items, total, rows.Err()
+}`
+	} else {
+		list = `func (r *repository) List(ctx context.Context, q Query) ([]` + typeName + `, int64, error) {
+	var total int64
+	if err := r.pool.QueryRow(ctx, "SELECT count(*) FROM ` + table + `").Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.pool.Query(ctx, "SELECT ` + cols + ` FROM ` + table + ` ORDER BY created_at DESC OFFSET $1 LIMIT $2", (q.Page-1)*q.PageSize, q.PageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []` + typeName + `{}
+	for rows.Next() {
+		var item ` + typeName + `
+		if err := rows.Scan(` + scan + `); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, item)
+	}
+	return items, total, rows.Err()
+}`
+	}
+
+	create := `func (r *repository) Create(ctx context.Context, item *` + typeName + `) error {
+	_, err := r.pool.Exec(ctx, "INSERT INTO ` + table + ` (` + cols + `) VALUES (` + pgxPlaceholders(fields) + `)", ` + pgxInsertArgs(fields) + `)
+	return err
+}`
+
+	get := `func (r *repository) Get(ctx context.Context, id string) (*` + typeName + `, error) {
+	var item ` + typeName + `
+	err := r.pool.QueryRow(ctx, "SELECT ` + cols + ` FROM ` + table + ` WHERE id = $1", id).Scan(` + scan + `)
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}`
+
+	update := `func (r *repository) Update(ctx context.Context, id string, updates map[string]any) (*` + typeName + `, error) {
+	item, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+` + pgxApplyMap(fields) + `
+	item.UpdatedAt = time.Now().UTC()
+	if _, err := r.pool.Exec(ctx, "UPDATE ` + table + ` SET ` + pgxUpdateSet(fields) + ` WHERE id = $1", ` + pgxUpdateArgs(fields) + `); err != nil {
+		return nil, err
+	}
+	return item, nil
+}`
+
+	return `package ` + pkg + `
 
 import (
 	"context"
@@ -909,13 +989,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Repository is the persistence port for %[2]s entities.
+// Repository is the persistence port for ` + typeName + ` entities.
 type Repository interface {
 	AutoMigrate(ctx context.Context) error
-	List(ctx context.Context, q Query) ([]%[2]s, int64, error)
-	Create(ctx context.Context, item *%[2]s) error
-	Get(ctx context.Context, id string) (*%[2]s, error)
-	Update(ctx context.Context, id string, updates map[string]any) (*%[2]s, error)
+	List(ctx context.Context, q Query) ([]` + typeName + `, int64, error)
+	Create(ctx context.Context, item *` + typeName + `) error
+	Get(ctx context.Context, id string) (*` + typeName + `, error)
+	Update(ctx context.Context, id string, updates map[string]any) (*` + typeName + `, error)
 	Delete(ctx context.Context, id string) error
 }
 
@@ -930,72 +1010,23 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 
 // AutoMigrate creates the table if it does not exist.
 func (r *repository) AutoMigrate(ctx context.Context) error {
-	_, err := r.pool.Exec(ctx, "CREATE TABLE IF NOT EXISTS %[1]ss (id TEXT PRIMARY KEY, name TEXT NOT NULL, price DOUBLE PRECISION, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)")
+	_, err := r.pool.Exec(ctx, "CREATE TABLE IF NOT EXISTS ` + table + ` (id TEXT PRIMARY KEY, ` + sqlColumnDefs(fields) + `, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)")
 	return err
 }
 
-func (r *repository) List(ctx context.Context, q Query) ([]%[2]s, int64, error) {
-	pattern := "%%"
-	if q.Search != "" {
-		pattern = "%%" + q.Search + "%%"
-	}
-	var total int64
-	if err := r.pool.QueryRow(ctx, "SELECT count(*) FROM %[1]ss WHERE name ILIKE $1", pattern).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	rows, err := r.pool.Query(ctx, "SELECT id, name, price, created_at, updated_at FROM %[1]ss WHERE name ILIKE $1 ORDER BY created_at DESC OFFSET $2 LIMIT $3", pattern, (q.Page-1)*q.PageSize, q.PageSize)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	items := []%[2]s{}
-	for rows.Next() {
-		var item %[2]s
-		if err := rows.Scan(&item.ID, &item.Name, &item.Price, &item.CreatedAt, &item.UpdatedAt); err != nil {
-			return nil, 0, err
-		}
-		items = append(items, item)
-	}
-	return items, total, rows.Err()
-}
+` + list + `
 
-func (r *repository) Create(ctx context.Context, item *%[2]s) error {
-	_, err := r.pool.Exec(ctx, "INSERT INTO %[1]ss (id, name, price, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)", item.ID, item.Name, item.Price, item.CreatedAt, item.UpdatedAt)
-	return err
-}
+` + create + `
 
-func (r *repository) Get(ctx context.Context, id string) (*%[2]s, error) {
-	var item %[2]s
-	err := r.pool.QueryRow(ctx, "SELECT id, name, price, created_at, updated_at FROM %[1]ss WHERE id = $1", id).Scan(&item.ID, &item.Name, &item.Price, &item.CreatedAt, &item.UpdatedAt)
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
-}
+` + get + `
 
-func (r *repository) Update(ctx context.Context, id string, updates map[string]any) (*%[2]s, error) {
-	item, err := r.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if v, ok := updates["name"].(string); ok {
-		item.Name = v
-	}
-	if v, ok := updates["price"].(float64); ok {
-		item.Price = v
-	}
-	item.UpdatedAt = time.Now().UTC()
-	if _, err := r.pool.Exec(ctx, "UPDATE %[1]ss SET name = $2, price = $3, updated_at = $4 WHERE id = $1", id, item.Name, item.Price, item.UpdatedAt); err != nil {
-		return nil, err
-	}
-	return item, nil
-}
+` + update + `
 
 func (r *repository) Delete(ctx context.Context, id string) error {
-	_, err := r.pool.Exec(ctx, "DELETE FROM %[1]ss WHERE id = $1", id)
+	_, err := r.pool.Exec(ctx, "DELETE FROM ` + table + ` WHERE id = $1", id)
 	return err
 }
-`, pkg, typeName)
+`
 }
 
 func kitServiceFile(module, pkg, typeName string) string {
@@ -1137,7 +1168,7 @@ func (r *memRepository) Delete(_ context.Context, id string) error {
 
 func TestServiceCreateAssignsIdentity(t *testing.T) {
 	svc := NewService(newMemRepository(), nil)
-	item := &%[2]s{Name: "widget", Price: 9.99}
+	item := &%[2]s{}
 	if err := svc.Create(context.Background(), item); err != nil {
 		t.Fatalf("create: %%v", err)
 	}
@@ -1148,8 +1179,8 @@ func TestServiceCreateAssignsIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %%v", err)
 	}
-	if got.Name != "widget" {
-		t.Fatalf("expected persisted item, got %%q", got.Name)
+	if got.ID != item.ID {
+		t.Fatal("expected persisted item")
 	}
 }
 `, pkg, typeName)

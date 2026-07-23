@@ -918,15 +918,27 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	if !catalog.HasFeature(feature) {
 		return fmt.Errorf("unknown feature %q", feature)
 	}
+	rest := args[1:]
 	name := ""
-	if len(args) > 1 {
-		name = args[1]
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name = rest[0]
+		rest = rest[1:]
+	}
+	fs := flag.NewFlagSet("add", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fieldsSpec := fs.String("fields", "", "domain fields: name:type[:validate],...")
+	if err := fs.Parse(rest); err != nil {
+		return err
 	}
 	m, err := manifest.Read(manifest.FileName)
 	if err != nil {
 		return fmt.Errorf("run inside a GOKUB project: %w", err)
 	}
-	if err := generator.AddFeature(".", feature, name); err != nil {
+	if feature == "crud" {
+		if err := generator.AddCRUD(".", name, *fieldsSpec); err != nil {
+			return err
+		}
+	} else if err := generator.AddFeature(".", feature, name); err != nil {
 		return err
 	}
 	record := feature
