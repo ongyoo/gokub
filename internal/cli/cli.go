@@ -953,6 +953,13 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 		return fmt.Errorf("resolve dependencies: %w", err)
 	}
 	success(out, "added %s", record)
+	if feature == "crud" && name != "" {
+		p := newPalette()
+		fmt.Fprintf(out, "  %s\n", p.dim("wire it into your server setup:"))
+		for _, line := range strings.Split(generator.CRUDWiringSnippet(m.Module, name), "\n") {
+			fmt.Fprintf(out, "    %s\n", p.silver(line))
+		}
+	}
 	return nil
 }
 

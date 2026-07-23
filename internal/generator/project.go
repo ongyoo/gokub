@@ -154,6 +154,17 @@ func AddFeature(root, feature, name string) error {
 	}
 }
 
+// CRUDWiringSnippet returns Go the user pastes into their server setup to wire a
+// generated domain (import, service, migration, routes).
+func CRUDWiringSnippet(module, name string) string {
+	pkg := featureName(name)
+	return fmt.Sprintf("import %q\n\n"+
+		"%sSvc := %s.NewService(%s.NewRepository(database), events.NewPublisherFromEnvOrNoop())\n"+
+		"_ = %sSvc.AutoMigrate(context.Background())\n"+
+		"%s.SetRoutes(api.Group(\"/%ss\"), %s.NewHandler(%sSvc))",
+		module+"/internal/"+pkg, pkg, pkg, pkg, pkg, pkg, pkg, pkg, pkg)
+}
+
 // AddCRUD generates a domain module for name. fieldsSpec is an optional
 // "name:type[:validate],..." list; empty uses the default Name/Price fields.
 func AddCRUD(root, name, fieldsSpec string) error {
