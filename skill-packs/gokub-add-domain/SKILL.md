@@ -1,44 +1,49 @@
 ---
 name: gokub-add-domain
-description: Add or extend a business domain in a GOKUB Go service with model, repository port, service behavior, transport mapping, dependency wiring, and tests. Use when creating CRUD resources, API modules, use cases, repository methods, handlers, routes, events, or a new service-owned domain.
+description: Add or extend a business domain in a GOKUB Go service. Scaffold the CRUD skeleton with GOKUB (never hand-write boilerplate), then add only the business logic. Use when creating CRUD resources, API modules, endpoints, repository methods, handlers, routes, or a new service-owned domain.
 ---
 
 # Add A GOKUB Domain
 
-Build the domain from its business behavior outward. Do not start with framework or
-database code.
+Scaffold with GOKUB first, write only the logic. Generating a model, repository,
+service, handler, router, test, and migration by hand wastes effort and drifts
+from the project's conventions. GOKUB does that deterministically for the project's
+detected framework and database; your job is the business rules on top.
 
 ## Process
 
-1. Read `gokub.init`, `.gokub.yaml`, the repository instructions, and the nearest existing domain package.
-2. Use `gokub add crud <name>` when its scaffold matches the request; otherwise
-   create the package within the established domain location.
-3. Define domain models and repository interfaces without HTTP, SQL, queue, or SDK
-   types in their signatures. When representative JSON or JSON Schema exists, use
-   `gokub add model <name> --from <file.json>` as a typed starting point and review
-   its optional fields before adding behavior.
-4. Implement service behavior with constructor-injected interfaces and propagated
-   `context.Context`.
-5. Validate inputs at the service or transport boundary and wrap errors with the
-   failed operation.
-6. Implement infrastructure adapters outside core business logic.
-7. Map requests and responses in handlers. Do not expose persistence models merely
-   because their fields currently match the API.
-8. Wire constructors and routes in the relevant composition root. For
-   `template: existing`, follow the repository's current package layout rather
-   than moving code into a generated layout.
-9. Add service tests using a focused repository stub and transport tests for status,
-   validation, and error mapping.
+1. Read `gokub.init`, `.gokub.yaml`, and the nearest existing domain package to
+   learn the framework, database, and conventions.
+2. **Scaffold the domain with GOKUB, giving the real fields up front:**
+   - MCP: call `gokub_add_crud` with `name` and a `fields` spec.
+   - CLI: `gokub add crud <name> --fields "<spec>"`.
+   - Field spec: `name:type[:validate],...` — types `string,int,int64,float64,bool,time,uuid,json`;
+     suffix `?` makes a field optional; a third segment is a go-playground/validator
+     rule (`email`, `min=2`, `oneof=paid pending`, ...).
+   - Example: `customer:string,total:float64,status:string:oneof=paid pending,paidAt:time,note:string?`
+   This generates model, request DTO (with validation), repository (matching gorm /
+   pgx / mongo), service, handler (with swagger docs), router, an httptest, and a
+   SQL migration — and returns the wiring snippet.
+3. **Wire it in:** paste the returned snippet into the service composition root
+   (the `cmd/*` main where the server and routes are built).
+4. **Now add only what GOKUB cannot infer** — the business behavior: extra service
+   methods, domain rules, validation beyond field tags, events, and non-CRUD routes.
+   Keep HTTP/SQL/SDK types out of domain and repository interfaces.
+5. For related resources or JSON contracts, use `gokub add model <name> --from <file.json>`
+   (or inline `--json '{...}'`) to derive typed structs.
+
+Only when GOKUB's scaffold genuinely does not fit (an unusual layout or a non-CRUD
+module) create the package by hand, following the repository's existing structure.
 
 ## Microservices
 
 - Keep domain state owned by one service.
 - Put stable cross-service payloads in `pkg/contracts`, not shared business services.
-- Add timeout, cancellation, retry, and idempotency decisions for remote operations.
-- Use an outbox when state changes and event publication must be atomic.
+- Add timeout, cancellation, retry, and idempotency for remote operations.
+- Use an outbox when a state change and its event publication must be atomic.
 
 ## Completion
 
-Run `gofmt`, focused tests, `go test -race ./...`, `go vet ./...`, and
-`gokub doctor`. Confirm `gokub status` reflects any capability added through the CLI
-or MCP tools.
+Run `gofmt`, `go test ./...`, `go test -race ./...`, `go vet ./...`, and
+`gokub doctor`. The generated migration lives in `migrations/`; apply it with
+`make migrate`. Confirm `gokub status` reflects the added domain.

@@ -131,6 +131,10 @@ func tools() []tool {
 			"feature": map[string]any{"type": "string", "enum": catalog.FeatureNames()},
 			"name":    map[string]any{"type": "string", "description": "Required module name when feature is crud."},
 		}, "feature")},
+		{Name: "gokub_add_crud", Description: "Generate a full CRUD domain (model, repository, service, handler, router, test, migration) from a field spec matching the project's framework and database, then return the code to wire it into the server.", InputSchema: object(map[string]any{
+			"name":   map[string]any{"type": "string", "description": "Domain/resource name, e.g. order."},
+			"fields": map[string]any{"type": "string", "description": "Field spec name:type[:validate],... e.g. customer:string,total:float64,paidAt:time,note:string?. Types: string,int,int64,float64,bool,time,uuid,json; suffix ? marks optional; a third segment is a go-playground/validator rule. Omit for a default Name/Price model."},
+		}, "name")},
 		{Name: "gokub_generate_model", Description: "Generate Go structs from a JSON sample or JSON Schema file.", InputSchema: object(map[string]any{
 			"name":    map[string]any{"type": "string", "description": "Root Go model name."},
 			"input":   map[string]any{"type": "string", "description": "JSON file path relative to the project root."},
@@ -235,6 +239,27 @@ func callTool(root string, call toolCall) (string, error) {
 			return "", err
 		}
 		return "added " + record, nil
+	case "gokub_add_crud":
+		name := stringArgument(call.Arguments, "name")
+		fields := stringArgument(call.Arguments, "fields")
+		if strings.TrimSpace(name) == "" {
+			return "", fmt.Errorf("name is required")
+		}
+		m, err := manifest.Read(filepath.Join(root, manifest.FileName))
+		if err != nil {
+			return "", err
+		}
+		if err := generator.AddCRUD(root, name, fields); err != nil {
+			return "", err
+		}
+		manifest.AddFeature(&m, "crud:"+name)
+		if err := manifest.Write(filepath.Join(root, manifest.FileName), m); err != nil {
+			return "", err
+		}
+		if err := generator.TidyModule(root); err != nil {
+			return "", fmt.Errorf("resolve dependencies: %w", err)
+		}
+		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name), nil
 	case "gokub_generate_model":
 		name := stringArgument(call.Arguments, "name")
 		input := stringArgument(call.Arguments, "input")
