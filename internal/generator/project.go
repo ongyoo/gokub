@@ -209,6 +209,7 @@ func addCRUD(root, name, fieldsSpec string) error {
 		filepath.Join(dir, "service.go"):      kitServiceFile(m.Module, pkg, typeName),
 		filepath.Join(dir, "service_test.go"): kitServiceTestFile(pkg, typeName),
 		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName, fields),
+		filepath.Join(dir, "handler_test.go"): kitHandlerTestFile(framework, pkg, fields),
 		filepath.Join(dir, "router.go"):       kitRouterFile(framework, pkg),
 	}
 	for path, content := range shared {

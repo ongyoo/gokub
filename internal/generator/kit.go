@@ -178,6 +178,7 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"internal/" + domain + "/service.go":      kitServiceFile(m.Module, domain, typeName),
 		"internal/" + domain + "/service_test.go": kitServiceTestFile(domain, typeName),
 		"internal/" + domain + "/handler.go":      kitHandlerFile(m.Module, m.Framework, domain, typeName, fields),
+		"internal/" + domain + "/handler_test.go": kitHandlerTestFile(m.Framework, domain, fields),
 		"internal/" + domain + "/router.go":       kitRouterFile(m.Framework, domain),
 		"pkg/api/response.go":                     kitAPIResponseFile(),
 		"pkg/crypto/crypto.go":                    kitCryptoFile(),
@@ -1532,7 +1533,7 @@ func kitMakefile(service, database string) string {
 	}
 	return fmt.Sprintf(`SCORE_MIN ?= 80
 
-.PHONY: run dev up down logs test build fmt vet lint tidy migrate migrate-down migrate-new doctor score graph graph-check
+.PHONY: run dev up down logs test build fmt vet lint docs tidy migrate migrate-down migrate-new doctor score graph graph-check
 
 run:
 	go run ./cmd/%[1]s
@@ -1567,6 +1568,10 @@ vet:
 
 lint:
 	golangci-lint run ./...
+
+## docs: generate Swagger docs from the handler annotations (needs the swag CLI)
+docs:
+	swag init -g cmd/%[1]s/main.go -o docs
 
 tidy:
 	go mod tidy

@@ -287,3 +287,50 @@ func sqlColumnDefs(fields []Field) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// hasRequired reports whether any field is required (used to decide if an empty
+// create body should be rejected with 400).
+func hasRequired(fields []Field) bool {
+	for _, f := range fields {
+		if !f.Optional {
+			return true
+		}
+	}
+	return false
+}
+
+// sampleJSONValue returns a JSON literal that satisfies the field's validator.
+func sampleJSONValue(f Field) string {
+	switch f.GoType {
+	case "int", "int64":
+		return "1"
+	case "float64":
+		return "1.5"
+	case "bool":
+		return "true"
+	case "time.Time":
+		return `"2024-01-01T00:00:00Z"`
+	case "map[string]any":
+		return "{}"
+	default: // string / uuid
+		if strings.Contains(f.Validate, "email") {
+			return `"user@example.com"`
+		}
+		if strings.Contains(f.Validate, "uuid") {
+			return `"550e8400-e29b-41d4-a716-446655440000"`
+		}
+		return `"example"`
+	}
+}
+
+// sampleJSONBody builds a valid create request body from the required fields.
+func sampleJSONBody(fields []Field) string {
+	parts := []string{}
+	for _, f := range fields {
+		if f.Optional {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%q:%s", f.JSONName, sampleJSONValue(f)))
+	}
+	return "{" + strings.Join(parts, ",") + "}"
+}
