@@ -221,7 +221,7 @@ func addCRUD(root, name, fieldsSpec string) error {
 			return err
 		}
 	}
-	return nil
+	return writeCRUDMigration(root, database, name, fields)
 }
 
 func containsString(values []string, target string) bool {

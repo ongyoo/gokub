@@ -233,6 +233,9 @@ func newKitProject(root string, m manifest.Manifest) error {
 			return err
 		}
 	}
+	if err := writeCRUDMigration(target, database, domain, fields); err != nil {
+		return err
+	}
 	if err := TidyModule(target); err != nil {
 		return fmt.Errorf("resolve dependencies: %w", err)
 	}
@@ -1529,7 +1532,7 @@ func kitMakefile(service, database string) string {
 	}
 	return fmt.Sprintf(`SCORE_MIN ?= 80
 
-.PHONY: run dev up down logs test build fmt vet lint tidy doctor score graph graph-check
+.PHONY: run dev up down logs test build fmt vet lint tidy migrate migrate-down migrate-new doctor score graph graph-check
 
 run:
 	go run ./cmd/%[1]s
@@ -1567,6 +1570,18 @@ lint:
 
 tidy:
 	go mod tidy
+
+## migrate: apply SQL migrations (needs the golang-migrate CLI and DATABASE_URL)
+migrate:
+	migrate -path migrations -database "$(DATABASE_URL)" up
+
+## migrate-down: roll back the last migration
+migrate-down:
+	migrate -path migrations -database "$(DATABASE_URL)" down 1
+
+## migrate-new: create a new empty migration, e.g. make migrate-new name=add_orders
+migrate-new:
+	migrate create -ext sql -dir migrations -seq $(name)
 
 doctor:
 	gokub doctor
