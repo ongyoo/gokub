@@ -18,6 +18,7 @@ import (
 	"github.com/ongyoo/gokub/internal/modelgen"
 	"github.com/ongyoo/gokub/internal/plugins"
 	"github.com/ongyoo/gokub/internal/projectgraph"
+	"github.com/ongyoo/gokub/internal/projectinit"
 	"github.com/ongyoo/gokub/internal/projectstatus"
 	"github.com/ongyoo/gokub/internal/projectupgrade"
 	customtemplates "github.com/ongyoo/gokub/internal/templates"
@@ -135,6 +136,18 @@ func tools() []tool {
 			"name":   map[string]any{"type": "string", "description": "Domain/resource name, e.g. order."},
 			"fields": map[string]any{"type": "string", "description": "Field spec name:type[:validate],... e.g. customer:string,total:float64,paidAt:time,note:string?. Types: string,int,int64,float64,bool,time,uuid,json; suffix ? marks optional; a third segment is a go-playground/validator rule. Omit for a default Name/Price model."},
 		}, "name")},
+		{Name: "gokub_new_project", Description: "Scaffold a new production-ready GOKUB service (cmd/<name>-service, an example domain, pkg/*, config, .env, Docker, CI) for the chosen framework and database, in a subdirectory named after the project.", InputSchema: object(map[string]any{
+			"name":      map[string]any{"type": "string", "description": "Project and directory name."},
+			"module":    map[string]any{"type": "string", "description": "Go module path, e.g. github.com/acme/api."},
+			"framework": map[string]any{"type": "string", "enum": []string{"gin", "fiber", "fiber-v2", "echo"}},
+			"database":  map[string]any{"type": "string", "enum": []string{"postgres", "pgx", "mongodb", "none"}},
+			"messaging": map[string]any{"type": "string", "enum": []string{"none", "rabbitmq", "kafka", "nats"}},
+		}, "name", "module")},
+		{Name: "gokub_init", Description: "Adopt the current Go project: detect framework/database/messaging from go.mod, write .gokub.yaml, and install agent skills without touching source.", InputSchema: object(map[string]any{
+			"framework": map[string]any{"type": "string", "description": "Optional framework override."},
+			"database":  map[string]any{"type": "string", "description": "Optional database override."},
+			"force":     map[string]any{"type": "boolean", "description": "Refresh GOKUB-managed agent files."},
+		})},
 		{Name: "gokub_generate_model", Description: "Generate Go structs from a JSON sample or JSON Schema file.", InputSchema: object(map[string]any{
 			"name":    map[string]any{"type": "string", "description": "Root Go model name."},
 			"input":   map[string]any{"type": "string", "description": "JSON file path relative to the project root."},
@@ -260,6 +273,41 @@ func callTool(root string, call toolCall) (string, error) {
 			return "", fmt.Errorf("resolve dependencies: %w", err)
 		}
 		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name), nil
+	case "gokub_new_project":
+		name := stringArgument(call.Arguments, "name")
+		module := stringArgument(call.Arguments, "module")
+		if strings.TrimSpace(name) == "" || strings.TrimSpace(module) == "" {
+			return "", fmt.Errorf("name and module are required")
+		}
+		m := manifest.New(name, module)
+		if v := stringArgument(call.Arguments, "framework"); v != "" {
+			m.Framework = v
+		}
+		if v := stringArgument(call.Arguments, "database"); v != "" {
+			m.Database = v
+		}
+		if v := stringArgument(call.Arguments, "messaging"); v != "" {
+			m.Messaging = v
+		}
+		if err := generator.NewProject(root, m); err != nil {
+			return "", err
+		}
+		return "created project " + name + " in " + name + "/ (framework " + m.Framework + ", database " + m.Database + "). Next: cd " + name + " && make dev", nil
+	case "gokub_init":
+		options := projectinit.Options{
+			Provider:  "all",
+			Framework: stringArgument(call.Arguments, "framework"),
+			Database:  stringArgument(call.Arguments, "database"),
+		}
+		if force, ok := call.Arguments["force"].(bool); ok {
+			options.Force = force
+		}
+		result, err := projectinit.Initialize(root, options)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("initialized %s — framework=%s database=%s messaging=%s; wrote %d files. Use gokub_add_crud to generate domains.",
+			result.Manifest.Name, result.Manifest.Framework, result.Manifest.Database, result.Manifest.Messaging, len(result.Written)), nil
 	case "gokub_generate_model":
 		name := stringArgument(call.Arguments, "name")
 		input := stringArgument(call.Arguments, "input")
