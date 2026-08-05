@@ -390,7 +390,8 @@ This existing Go project is initialized for GOKUB-assisted development.
 
 - Read `+"`gokub.init`"+`, `+"`.gokub.yaml`"+`, and the relevant skill under `+"`.agents/skills`"+` before changing code.
 - Preserve the repository's existing architecture and conventions.
-- Use `+"`gokub add <feature>`"+` or GOKUB MCP tools for supported scaffolds, then integrate generated code with existing application wiring.
+- Scaffold new domains with GOKUB, giving the real fields, then write only the business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Types: string,int,int64,float64,bool,time,uuid,json; suffix ? = optional; a third `+"`:rule`"+` is a validator.
+- Use `+"`gokub add <feature>`"+` or GOKUB MCP tools for other supported scaffolds, then integrate generated code with existing application wiring.
 - Keep `+"`.gokub.yaml`"+` in sync with enabled capabilities.
 - Run the repository's tests, `+"`go vet ./...`"+`, and `+"`gokub doctor`"+` before delivery.
 - Never edit secrets or commit `+"`.env`"+` files.
@@ -430,7 +431,8 @@ gokub graph
 ## Workflow Rules
 
 - Prefer GOKUB commands for generated structure changes.
-- Use `+"`gokub add <feature>`"+` for capabilities such as auth, redis, kafka, rabbitmq, grpc, cron, email, websocket, or crud.
+- Scaffold a domain with real fields, then write only business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Paste the printed wiring snippet into the cmd/*/main.go server setup.
+- Use `+"`gokub add <feature>`"+` for capabilities such as auth, redis, kafka, rabbitmq, grpc, cron, email, websocket.
 - Use `+"`gokub recipe add <name>`"+` for multi-capability installs.
 - Keep `+"`.gokub.yaml`"+` in sync when generated capabilities change.
 - Do not hand-edit generated wiring if a GOKUB command can perform the change.
@@ -477,7 +479,7 @@ gokub graph
 
 - Read `+"`.gokub.yaml`"+` before adding or removing capabilities.
 - Use `+"`gokub help`"+` and `+"`gokub help <command>`"+` for CLI behavior.
-- Use GOKUB for repeatable project changes instead of manual boilerplate edits.
+- Generate domains with `+"`gokub add crud <name> --fields \"...\"`"+` or the `+"`gokub_add_crud`"+` MCP tool, then write only the business logic. Never hand-write CRUD boilerplate.
 - Keep each domain self-contained under `+"`internal/<domain>/`"+` (model, repository, service, handler, router) and shared adapters under `+"`pkg/`"+`.
 - Use the GOKUB MCP tools exposed by `+"`gokub mcp serve`"+` for repeatable project changes.
 - Load the matching GOKUB skill under `+"`.claude/skills`"+` for detailed workflows.
