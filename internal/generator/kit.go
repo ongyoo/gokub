@@ -746,9 +746,13 @@ func kitRepositoryFile(pkg, typeName, database string, fields []Field) string {
 
 import (
 	"context"
+	"errors"
 
 	"gorm.io/gorm"
 )
+
+// ErrNotFound is returned when a %[2]s does not exist.
+var ErrNotFound = errors.New("%[1]s not found")
 
 // Repository is the persistence port for %[2]s entities.
 type Repository interface {
@@ -794,6 +798,9 @@ func (r *repository) Create(ctx context.Context, item *%[2]s) error {
 func (r *repository) Get(ctx context.Context, id string) (*%[2]s, error) {
 	var item %[2]s
 	if err := r.db.WithContext(ctx).First(&item, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &item, nil
@@ -807,7 +814,14 @@ func (r *repository) Update(ctx context.Context, id string, updates map[string]a
 }
 
 func (r *repository) Delete(ctx context.Context, id string) error {
-	return r.db.WithContext(ctx).Delete(&%[2]s{}, "id = ?", id).Error
+	tx := r.db.WithContext(ctx).Delete(&%[2]s{}, "id = ?", id)
+	if tx.Error != nil {
+		return tx.Error
+	}
+	if tx.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 `, pkg, typeName, searchGorm)
 }
@@ -817,18 +831,26 @@ func kitMongoRepositoryFile(pkg, typeName string, fields []Field) string {
 	searchMongo := ""
 	if col := searchColumn(fields); col != "" {
 		autoMigrate = "_, err := r.col.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: \"" + col + "\", Value: 1}}})\n\treturn err"
-		searchMongo = "if q.Search != \"\" {\n\t\tfilter[\"" + col + "\"] = bson.M{\"$regex\": q.Search, \"$options\": \"i\"}\n\t}"
+		searchMongo = "if q.Search != \"\" {\n\t\tfilter[\"" + col + "\"] = bson.M{\"$regex\": regexp.QuoteMeta(q.Search), \"$options\": \"i\"}\n\t}"
+	}
+	regexpImport := ""
+	if searchMongo != "" {
+		regexpImport = "\n\t\"regexp\""
 	}
 	return fmt.Sprintf(`package %[1]s
 
 import (
 	"context"
+	"errors"%[5]s
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
+
+// ErrNotFound is returned when a %[2]s does not exist.
+var ErrNotFound = errors.New("%[1]s not found")
 
 // Repository is the persistence port for %[2]s entities.
 type Repository interface {
@@ -882,6 +904,9 @@ func (r *repository) Create(ctx context.Context, item *%[2]s) error {
 func (r *repository) Get(ctx context.Context, id string) (*%[2]s, error) {
 	var item %[2]s
 	if err := r.col.FindOne(ctx, bson.M{"_id": id}).Decode(&item); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &item, nil
@@ -889,17 +914,27 @@ func (r *repository) Get(ctx context.Context, id string) (*%[2]s, error) {
 
 func (r *repository) Update(ctx context.Context, id string, updates map[string]any) (*%[2]s, error) {
 	updates["updatedAt"] = time.Now().UTC()
-	if _, err := r.col.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": updates}); err != nil {
+	res, err := r.col.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": updates})
+	if err != nil {
 		return nil, err
+	}
+	if res.MatchedCount == 0 {
+		return nil, ErrNotFound
 	}
 	return r.Get(ctx, id)
 }
 
 func (r *repository) Delete(ctx context.Context, id string) error {
-	_, err := r.col.DeleteOne(ctx, bson.M{"_id": id})
-	return err
+	res, err := r.col.DeleteOne(ctx, bson.M{"_id": id})
+	if err != nil {
+		return err
+	}
+	if res.DeletedCount == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
-`, pkg, typeName, autoMigrate, searchMongo)
+`, pkg, typeName, autoMigrate, searchMongo, regexpImport)
 }
 
 func kitPgxRepositoryFile(pkg, typeName string, fields []Field) string {
@@ -966,6 +1001,9 @@ func kitPgxRepositoryFile(pkg, typeName string, fields []Field) string {
 	var item ` + typeName + `
 	err := r.pool.QueryRow(ctx, "SELECT ` + cols + ` FROM ` + table + ` WHERE id = $1", id).Scan(` + scan + `)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return &item, nil
@@ -988,10 +1026,15 @@ func kitPgxRepositoryFile(pkg, typeName string, fields []Field) string {
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ErrNotFound is returned when a ` + typeName + ` does not exist.
+var ErrNotFound = errors.New("` + pkg + ` not found")
 
 // Repository is the persistence port for ` + typeName + ` entities.
 type Repository interface {
@@ -1027,8 +1070,14 @@ func (r *repository) AutoMigrate(ctx context.Context) error {
 ` + update + `
 
 func (r *repository) Delete(ctx context.Context, id string) error {
-	_, err := r.pool.Exec(ctx, "DELETE FROM ` + table + ` WHERE id = $1", id)
-	return err
+	tag, err := r.pool.Exec(ctx, "DELETE FROM ` + table + ` WHERE id = $1", id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 `
 }
@@ -1122,7 +1171,6 @@ func kitServiceTestFile(pkg, typeName string) string {
 
 import (
 	"context"
-	"errors"
 	"testing"
 )
 
@@ -1152,7 +1200,7 @@ func (r *memRepository) Create(_ context.Context, item *%[2]s) error {
 func (r *memRepository) Get(_ context.Context, id string) (*%[2]s, error) {
 	item, ok := r.items[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, ErrNotFound
 	}
 	return item, nil
 }
@@ -1160,12 +1208,15 @@ func (r *memRepository) Get(_ context.Context, id string) (*%[2]s, error) {
 func (r *memRepository) Update(_ context.Context, id string, _ map[string]any) (*%[2]s, error) {
 	item, ok := r.items[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, ErrNotFound
 	}
 	return item, nil
 }
 
 func (r *memRepository) Delete(_ context.Context, id string) error {
+	if _, ok := r.items[id]; !ok {
+		return ErrNotFound
+	}
 	delete(r.items, id)
 	return nil
 }

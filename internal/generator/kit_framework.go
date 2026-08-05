@@ -689,9 +689,11 @@ func kitFiberHandler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/sirupsen/logrus"
 
 	"%[1]s/pkg/api"
 	"%[1]s/pkg/utils"
@@ -722,7 +724,7 @@ func (h Handler) List(c fiber.Ctx) error {
 	pageSize := utils.Atoi(c.Query("pageSize"), 20)
 	items, total, err := h.service.List(c.Context(), Query{Page: page, PageSize: pageSize, Search: c.Query("search")})
 	if err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.PaginatedContent[[]%[3]s]{
 		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
@@ -752,7 +754,7 @@ func (h Handler) Create(c fiber.Ctx) error {
 	}
 	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Context(), &item); err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.Status(http.StatusCreated).JSON(api.APIResponse[%[3]s]{Success: true, Result: item})
 }
@@ -769,7 +771,7 @@ func (h Handler) Get(c fiber.Ctx) error {
 	id := c.Params("id")
 	item, err := h.service.Get(c.Context(), id)
 	if err != nil {
-		return fail(c, http.StatusNotFound, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.APIResponse[%[3]s]{Success: true, Result: *item})
 }
@@ -790,9 +792,12 @@ func (h Handler) Update(c fiber.Ctx) error {
 	if err := c.Bind().Body(&updates); err != nil {
 		return fail(c, http.StatusBadRequest, err.Error())
 	}
+	if len(updates) == 0 {
+		return fail(c, http.StatusBadRequest, "no fields to update")
+	}
 	item, err := h.service.Update(c.Context(), id, updates)
 	if err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.APIResponse[%[3]s]{Success: true, Result: *item})
 }
@@ -807,9 +812,20 @@ func (h Handler) Update(c fiber.Ctx) error {
 func (h Handler) Delete(c fiber.Ctx) error {
 	id := c.Params("id")
 	if err := h.service.Delete(c.Context(), id); err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.APIMessage{Success: true, Message: "deleted"})
+}
+
+// respondError maps a service error to an HTTP response, translating a
+// not-found sentinel to 404 and hiding any other internal error behind a
+// generic 500 (the real error is logged, never returned to the client).
+func respondError(c fiber.Ctx, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return fail(c, http.StatusNotFound, "not found")
+	}
+	logrus.WithError(err).Error("%[2]s request failed")
+	return fail(c, http.StatusInternalServerError, "internal server error")
 }
 
 func fail(c fiber.Ctx, status int, message string) error {
@@ -849,9 +865,11 @@ func kitGinHandler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sirupsen/logrus"
 
 	"%[1]s/pkg/api"
 	"%[1]s/pkg/utils"
@@ -882,7 +900,7 @@ func (h Handler) List(c *gin.Context) {
 	pageSize := utils.Atoi(c.Query("pageSize"), 20)
 	items, total, err := h.service.List(c.Request.Context(), Query{Page: page, PageSize: pageSize, Search: c.Query("search")})
 	if err != nil {
-		fail(c, http.StatusInternalServerError, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, api.PaginatedContent[[]%[3]s]{
@@ -915,7 +933,7 @@ func (h Handler) Create(c *gin.Context) {
 	}
 	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Request.Context(), &item); err != nil {
-		fail(c, http.StatusInternalServerError, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, api.APIResponse[%[3]s]{Success: true, Result: item})
@@ -933,7 +951,7 @@ func (h Handler) Get(c *gin.Context) {
 	id := c.Param("id")
 	item, err := h.service.Get(c.Request.Context(), id)
 	if err != nil {
-		fail(c, http.StatusNotFound, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, api.APIResponse[%[3]s]{Success: true, Result: *item})
@@ -956,9 +974,13 @@ func (h Handler) Update(c *gin.Context) {
 		fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
+	if len(updates) == 0 {
+		fail(c, http.StatusBadRequest, "no fields to update")
+		return
+	}
 	item, err := h.service.Update(c.Request.Context(), id, updates)
 	if err != nil {
-		fail(c, http.StatusInternalServerError, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, api.APIResponse[%[3]s]{Success: true, Result: *item})
@@ -974,10 +996,22 @@ func (h Handler) Update(c *gin.Context) {
 func (h Handler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.Delete(c.Request.Context(), id); err != nil {
-		fail(c, http.StatusInternalServerError, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, api.APIMessage{Success: true, Message: "deleted"})
+}
+
+// respondError maps a service error to an HTTP response, translating a
+// not-found sentinel to 404 and hiding any other internal error behind a
+// generic 500 (the real error is logged, never returned to the client).
+func respondError(c *gin.Context, err error) {
+	if errors.Is(err, ErrNotFound) {
+		fail(c, http.StatusNotFound, "not found")
+		return
+	}
+	logrus.WithError(err).Error("%[2]s request failed")
+	fail(c, http.StatusInternalServerError, "internal server error")
 }
 
 func fail(c *gin.Context, status int, message string) {
@@ -1015,9 +1049,11 @@ func kitEchoHandler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
+	"github.com/sirupsen/logrus"
 
 	"%[1]s/pkg/api"
 	"%[1]s/pkg/utils"
@@ -1048,7 +1084,7 @@ func (h Handler) List(c echo.Context) error {
 	pageSize := utils.Atoi(c.QueryParam("pageSize"), 20)
 	items, total, err := h.service.List(c.Request().Context(), Query{Page: page, PageSize: pageSize, Search: c.QueryParam("search")})
 	if err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.PaginatedContent[[]%[3]s]{
 		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
@@ -1078,7 +1114,7 @@ func (h Handler) Create(c echo.Context) error {
 	}
 	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Request().Context(), &item); err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(http.StatusCreated, api.APIResponse[%[3]s]{Success: true, Result: item})
 }
@@ -1095,7 +1131,7 @@ func (h Handler) Get(c echo.Context) error {
 	id := c.Param("id")
 	item, err := h.service.Get(c.Request().Context(), id)
 	if err != nil {
-		return fail(c, http.StatusNotFound, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.APIResponse[%[3]s]{Success: true, Result: *item})
 }
@@ -1116,9 +1152,12 @@ func (h Handler) Update(c echo.Context) error {
 	if err := c.Bind(&updates); err != nil {
 		return fail(c, http.StatusBadRequest, err.Error())
 	}
+	if len(updates) == 0 {
+		return fail(c, http.StatusBadRequest, "no fields to update")
+	}
 	item, err := h.service.Update(c.Request().Context(), id, updates)
 	if err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.APIResponse[%[3]s]{Success: true, Result: *item})
 }
@@ -1133,9 +1172,20 @@ func (h Handler) Update(c echo.Context) error {
 func (h Handler) Delete(c echo.Context) error {
 	id := c.Param("id")
 	if err := h.service.Delete(c.Request().Context(), id); err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.APIMessage{Success: true, Message: "deleted"})
+}
+
+// respondError maps a service error to an HTTP response, translating a
+// not-found sentinel to 404 and hiding any other internal error behind a
+// generic 500 (the real error is logged, never returned to the client).
+func respondError(c echo.Context, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return fail(c, http.StatusNotFound, "not found")
+	}
+	logrus.WithError(err).Error("%[2]s request failed")
+	return fail(c, http.StatusInternalServerError, "internal server error")
 }
 
 func fail(c echo.Context, status int, message string) error {
@@ -1369,9 +1419,11 @@ func kitFiberV2Handler(module, domain, typeName, assign string) string {
 	return fmt.Sprintf(`package %[2]s
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/sirupsen/logrus"
 
 	"%[1]s/pkg/api"
 	"%[1]s/pkg/utils"
@@ -1399,7 +1451,7 @@ func (h Handler) List(c *fiber.Ctx) error {
 	pageSize := utils.Atoi(c.Query("pageSize"), 20)
 	items, total, err := h.service.List(c.Context(), Query{Page: page, PageSize: pageSize, Search: c.Query("search")})
 	if err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.PaginatedContent[[]%[3]s]{
 		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
@@ -1429,7 +1481,7 @@ func (h Handler) Create(c *fiber.Ctx) error {
 	}
 	item := %[3]s{%[5]s}
 	if err := h.service.Create(c.Context(), &item); err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.Status(http.StatusCreated).JSON(api.APIResponse[%[3]s]{Success: true, Result: item})
 }
@@ -1445,7 +1497,7 @@ func (h Handler) Create(c *fiber.Ctx) error {
 func (h Handler) Get(c *fiber.Ctx) error {
 	item, err := h.service.Get(c.Context(), c.Params("id"))
 	if err != nil {
-		return fail(c, http.StatusNotFound, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.APIResponse[%[3]s]{Success: true, Result: *item})
 }
@@ -1464,9 +1516,12 @@ func (h Handler) Update(c *fiber.Ctx) error {
 	if err := c.BodyParser(&updates); err != nil {
 		return fail(c, http.StatusBadRequest, err.Error())
 	}
+	if len(updates) == 0 {
+		return fail(c, http.StatusBadRequest, "no fields to update")
+	}
 	item, err := h.service.Update(c.Context(), c.Params("id"), updates)
 	if err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.APIResponse[%[3]s]{Success: true, Result: *item})
 }
@@ -1480,9 +1535,20 @@ func (h Handler) Update(c *fiber.Ctx) error {
 // @Router   /%[2]ss/{id} [delete]
 func (h Handler) Delete(c *fiber.Ctx) error {
 	if err := h.service.Delete(c.Context(), c.Params("id")); err != nil {
-		return fail(c, http.StatusInternalServerError, err.Error())
+		return respondError(c, err)
 	}
 	return c.JSON(api.APIMessage{Success: true, Message: "deleted"})
+}
+
+// respondError maps a service error to an HTTP response, translating a
+// not-found sentinel to 404 and hiding any other internal error behind a
+// generic 500 (the real error is logged, never returned to the client).
+func respondError(c *fiber.Ctx, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return fail(c, http.StatusNotFound, "not found")
+	}
+	logrus.WithError(err).Error("%[2]s request failed")
+	return fail(c, http.StatusInternalServerError, "internal server error")
 }
 
 func fail(c *fiber.Ctx, status int, message string) error {
