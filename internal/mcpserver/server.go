@@ -132,10 +132,11 @@ func tools() []tool {
 			"feature": map[string]any{"type": "string", "enum": catalog.FeatureNames()},
 			"name":    map[string]any{"type": "string", "description": "Required module name when feature is crud."},
 		}, "feature")},
-		{Name: "gokub_add_crud", Description: "Generate a full CRUD domain (model, repository, service, handler, router, test, migration) from a field spec matching the project's framework and database, then return the code to wire it into the server.", InputSchema: object(map[string]any{
-			"name":   map[string]any{"type": "string", "description": "Domain/resource name, e.g. order."},
+		{Name: "gokub_add_crud", Description: "Generate a full CRUD domain (model, repository, service, handler, router, test, migration) matching the project's framework and database, then return the code to wire it into the server. Provide either a field spec or a CREATE TABLE statement (sql) to derive fields from an existing schema.", InputSchema: object(map[string]any{
+			"name":   map[string]any{"type": "string", "description": "Domain/resource name, e.g. order. Optional when sql is given (derived from the table name)."},
 			"fields": map[string]any{"type": "string", "description": "Field spec name:type[:validate],... e.g. customer:string,total:float64,paidAt:time,note:string?. Types: string,int,int64,float64,bool,time,uuid,json; suffix ? marks optional; a third segment is a go-playground/validator rule. Omit for a default Name/Price model."},
-		}, "name")},
+			"sql":    map[string]any{"type": "string", "description": "A CREATE TABLE statement to derive fields from (adopting an existing table). id/created_at/updated_at columns are ignored and no migration is written."},
+		})},
 		{Name: "gokub_new_project", Description: "Scaffold a new production-ready GOKUB service (cmd/<name>-service, an example domain, pkg/*, config, .env, Docker, CI) for the chosen framework and database, in a subdirectory named after the project.", InputSchema: object(map[string]any{
 			"name":      map[string]any{"type": "string", "description": "Project and directory name."},
 			"module":    map[string]any{"type": "string", "description": "Go module path, e.g. github.com/acme/api."},
@@ -255,14 +256,21 @@ func callTool(root string, call toolCall) (string, error) {
 	case "gokub_add_crud":
 		name := stringArgument(call.Arguments, "name")
 		fields := stringArgument(call.Arguments, "fields")
-		if strings.TrimSpace(name) == "" {
-			return "", fmt.Errorf("name is required")
+		sql := stringArgument(call.Arguments, "sql")
+		if strings.TrimSpace(name) == "" && strings.TrimSpace(sql) == "" {
+			return "", fmt.Errorf("name is required (or provide sql to derive it)")
 		}
 		m, err := manifest.Read(filepath.Join(root, manifest.FileName))
 		if err != nil {
 			return "", err
 		}
-		if err := generator.AddCRUD(root, name, fields); err != nil {
+		if strings.TrimSpace(sql) != "" {
+			resolved, err := generator.AddCRUDFromSQL(root, name, sql)
+			if err != nil {
+				return "", err
+			}
+			name = resolved
+		} else if err := generator.AddCRUD(root, name, fields); err != nil {
 			return "", err
 		}
 		manifest.AddFeature(&m, "crud:"+name)

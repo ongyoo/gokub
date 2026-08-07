@@ -927,6 +927,8 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("add", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fieldsSpec := fs.String("fields", "", "domain fields: name:type[:validate],...")
+	fromSQL := fs.String("from-sql", "", "path to a .sql file with a CREATE TABLE to derive fields from")
+	sqlInline := fs.String("sql", "", "inline CREATE TABLE statement to derive fields from")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -934,7 +936,21 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("run inside a GOKUB project: %w", err)
 	}
-	if feature == "crud" {
+	if feature == "crud" && (*fromSQL != "" || *sqlInline != "") {
+		sqlText := *sqlInline
+		if *fromSQL != "" {
+			data, err := os.ReadFile(*fromSQL)
+			if err != nil {
+				return fmt.Errorf("read --from-sql file: %w", err)
+			}
+			sqlText = string(data)
+		}
+		resolved, err := generator.AddCRUDFromSQL(".", name, sqlText)
+		if err != nil {
+			return err
+		}
+		name = resolved
+	} else if feature == "crud" {
 		if err := generator.AddCRUD(".", name, *fieldsSpec); err != nil {
 			return err
 		}
@@ -1973,6 +1989,8 @@ func help(args []string, out io.Writer) {
 		fmt.Fprintln(out, p.silver("Examples"))
 		commandLine(out, "gokub add auth", "")
 		commandLine(out, "gokub add crud product", "")
+		commandLine(out, `gokub add crud order --fields "customer:string,total:float64,paidAt:time"`, "")
+		commandLine(out, "gokub add crud --from-sql schema.sql", "derive fields from an existing table")
 		commandLine(out, "gokub add kafka", "")
 		commandLine(out, "gokub add model user --from user.json", "")
 	case "remove":

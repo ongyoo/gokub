@@ -123,10 +123,19 @@ Generated projects expose the gate through `make graph-check` and the VS Code ta
 ```bash
 gokub add auth
 gokub add crud product
+gokub add crud order --fields "customer:string,total:float64,paidAt:time,note:string?"
+gokub add crud --from-sql schema.sql
 gokub add grpc
 gokub add model user --from user.json
 gokub remove auth
 ```
+
+`gokub add crud` accepts `--fields "name:type[:validate],..."` (types:
+string,int,int64,float64,bool,time,uuid,json; `?` marks optional; a third
+segment is a go-playground/validator rule). To adopt an existing table, pass
+`--from-sql <file.sql>` or `--sql "CREATE TABLE ..."` to derive the fields from
+its schema — `id`/`created_at`/`updated_at` are ignored, the resource name is
+taken from the table name when omitted, and no migration is written.
 
 Available feature scaffolds include authentication, CRUD, PostgreSQL, MongoDB,
 Redis, Kafka, RabbitMQ, NATS, gRPC, cron, email, WebSocket, OpenTelemetry, Docker,

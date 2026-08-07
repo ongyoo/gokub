@@ -24,6 +24,11 @@ detected framework and database; your job is the business rules on top.
    This generates model, request DTO (with validation), repository (matching gorm /
    pgx / mongo), service, handler (with swagger docs), router, an httptest, and a
    SQL migration — and returns the wiring snippet.
+   - **Adopting an existing table?** Derive the fields from its schema instead of
+     retyping them: `gokub add crud --from-sql schema.sql` (or `--sql "CREATE TABLE ..."`),
+     or the `gokub_add_crud` MCP tool with a `sql` argument. `id`/`created_at`/
+     `updated_at` are ignored and no migration is written (the table already exists).
+     The resource name is derived from the table name when omitted.
 3. **Wire it in:** paste the returned snippet into the service composition root
    (the `cmd/*` main where the server and routes are built).
 4. **Now add only what GOKUB cannot infer** — the business behavior: extra service

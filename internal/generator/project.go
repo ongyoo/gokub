@@ -172,12 +172,31 @@ func AddCRUD(root, name, fieldsSpec string) error {
 }
 
 func addCRUD(root, name, fieldsSpec string) error {
-	if !resourceNamePattern.MatchString(name) {
-		return fmt.Errorf("resource name %q must contain only letters, numbers, hyphens, or underscores", name)
-	}
 	fields, err := parseFields(fieldsSpec)
 	if err != nil {
 		return err
+	}
+	return addCRUDFields(root, name, fields, true)
+}
+
+// AddCRUDFromSQL derives a domain from a CREATE TABLE statement and generates
+// its module. When name is empty it is derived from the table name. No
+// migration is written because the source table already exists. It returns the
+// resolved resource name for wiring output.
+func AddCRUDFromSQL(root, name, sqlText string) (string, error) {
+	table, fields, err := parseCreateTable(sqlText)
+	if err != nil {
+		return "", err
+	}
+	if name == "" {
+		name = singularize(table)
+	}
+	return name, addCRUDFields(root, name, fields, false)
+}
+
+func addCRUDFields(root, name string, fields []Field, writeMigration bool) error {
+	if !resourceNamePattern.MatchString(name) {
+		return fmt.Errorf("resource name %q must contain only letters, numbers, hyphens, or underscores", name)
 	}
 	m, err := manifest.Read(filepath.Join(root, manifest.FileName))
 	if err != nil {
@@ -221,6 +240,9 @@ func addCRUD(root, name, fieldsSpec string) error {
 		if err := writeNew(path, content); err != nil {
 			return err
 		}
+	}
+	if !writeMigration {
+		return nil
 	}
 	return writeCRUDMigration(root, database, name, fields)
 }
@@ -391,6 +413,7 @@ This existing Go project is initialized for GOKUB-assisted development.
 - Read `+"`gokub.init`"+`, `+"`.gokub.yaml`"+`, and the relevant skill under `+"`.agents/skills`"+` before changing code.
 - Preserve the repository's existing architecture and conventions.
 - Scaffold new domains with GOKUB, giving the real fields, then write only the business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Types: string,int,int64,float64,bool,time,uuid,json; suffix ? = optional; a third `+"`:rule`"+` is a validator.
+- Adopting an existing table? Derive fields from its schema: `+"`gokub add crud --from-sql schema.sql`"+` (or `+"`--sql \"CREATE TABLE ...\"`"+`, or the `+"`gokub_add_crud`"+` MCP tool with a `+"`sql`"+` argument). No migration is written since the table exists.
 - Use `+"`gokub add <feature>`"+` or GOKUB MCP tools for other supported scaffolds, then integrate generated code with existing application wiring.
 - Keep `+"`.gokub.yaml`"+` in sync with enabled capabilities.
 - Run the repository's tests, `+"`go vet ./...`"+`, and `+"`gokub doctor`"+` before delivery.
@@ -432,6 +455,7 @@ gokub graph
 
 - Prefer GOKUB commands for generated structure changes.
 - Scaffold a domain with real fields, then write only business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Paste the printed wiring snippet into the cmd/*/main.go server setup.
+- Adopt an existing table by deriving fields from its schema: `+"`gokub add crud --from-sql schema.sql`"+` (or `+"`--sql \"CREATE TABLE ...\"`"+`).
 - Use `+"`gokub add <feature>`"+` for capabilities such as auth, redis, kafka, rabbitmq, grpc, cron, email, websocket.
 - Use `+"`gokub recipe add <name>`"+` for multi-capability installs.
 - Keep `+"`.gokub.yaml`"+` in sync when generated capabilities change.
