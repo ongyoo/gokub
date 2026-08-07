@@ -90,6 +90,7 @@ import (
 	db "%[1]s/pkg/database/%[4]s"
 	httpserver "%[1]s/pkg/httpserver/fiber"
 	middleware "%[1]s/pkg/middleware/fiber"
+	"%[1]s/pkg/swagger"
 )
 
 func main() {
@@ -117,6 +118,9 @@ func main() {
 		}
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
+
+	server.App.Get("/swagger", func(c fiber.Ctx) error { return c.Type("html").Send([]byte(swagger.Page)) })
+	server.App.Get("/swagger/doc.json", func(c fiber.Ctx) error { return c.Type("json").Send(swagger.Spec()) })
 
 	api := server.App.Group("/api")
 	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
@@ -147,6 +151,7 @@ import (
 	db "%[1]s/pkg/database/%[4]s"
 	httpserver "%[1]s/pkg/httpserver/gin"
 	middleware "%[1]s/pkg/middleware/gin"
+	"%[1]s/pkg/swagger"
 )
 
 func main() {
@@ -175,6 +180,9 @@ func main() {
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+
+	server.Router.GET("/swagger", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swagger.Page)) })
+	server.Router.GET("/swagger/doc.json", func(c *gin.Context) { c.Data(http.StatusOK, "application/json", swagger.Spec()) })
 
 	api := server.Router.Group("/api")
 	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
@@ -205,6 +213,7 @@ import (
 	db "%[1]s/pkg/database/%[4]s"
 	httpserver "%[1]s/pkg/httpserver/echo"
 	middleware "%[1]s/pkg/middleware/echo"
+	"%[1]s/pkg/swagger"
 )
 
 func main() {
@@ -232,6 +241,9 @@ func main() {
 		}
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
+
+	server.Echo.GET("/swagger", func(c echo.Context) error { return c.HTML(http.StatusOK, swagger.Page) })
+	server.Echo.GET("/swagger/doc.json", func(c echo.Context) error { return c.JSONBlob(http.StatusOK, swagger.Spec()) })
 
 	api := server.Echo.Group("/api")
 	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
@@ -1239,6 +1251,7 @@ import (
 	db "%[1]s/pkg/database/%[4]s"
 	httpserver "%[1]s/pkg/httpserver/fiber-v2"
 	middleware "%[1]s/pkg/middleware/fiber-v2"
+	"%[1]s/pkg/swagger"
 )
 
 func main() {
@@ -1266,6 +1279,9 @@ func main() {
 		}
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
+
+	server.App.Get("/swagger", func(c *fiber.Ctx) error { return c.Type("html").Send([]byte(swagger.Page)) })
+	server.App.Get("/swagger/doc.json", func(c *fiber.Ctx) error { return c.Type("json").Send(swagger.Spec()) })
 
 	api := server.App.Group("/api")
 	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)

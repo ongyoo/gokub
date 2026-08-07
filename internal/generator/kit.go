@@ -181,6 +181,8 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"internal/" + domain + "/handler_test.go": kitHandlerTestFile(m.Framework, domain, fields),
 		"internal/" + domain + "/router.go":       kitRouterFile(m.Framework, domain),
 		"pkg/api/response.go":                     kitAPIResponseFile(),
+		"pkg/swagger/swagger.go":                  kitSwaggerFile(),
+		"docs/swagger.json":                       kitSwaggerSpec(m.Name),
 		"pkg/crypto/crypto.go":                    kitCryptoFile(),
 		"pkg/error/error.go":                      kitErrorFile(),
 		"pkg/database/" + databaseDir(database) + "/" + databaseDir(database) + ".go": kitDatabaseFile(database),
@@ -1082,6 +1084,64 @@ func (r *repository) Delete(ctx context.Context, id string) error {
 `
 }
 
+// kitSwaggerFile returns a dependency-free package that serves the generated
+// OpenAPI document and a Swagger UI page (loaded from a CDN in the browser).
+func kitSwaggerFile() string {
+	return `package swagger
+
+import "os"
+
+// SpecPath is where ` + tick + `make docs` + tick + ` (swag init) writes the OpenAPI document.
+const SpecPath = "docs/swagger.json"
+
+// Spec returns the generated OpenAPI document, or a minimal placeholder when it
+// has not been generated yet. Run ` + tick + `make docs` + tick + ` to produce the full spec.
+func Spec() []byte {
+	if b, err := os.ReadFile(SpecPath); err == nil {
+		return b
+	}
+	return []byte(placeholder)
+}
+
+const placeholder = ` + tick + `{"swagger":"2.0","info":{"title":"API","version":"1.0.0"},"paths":{}}` + tick + `
+
+// Page renders Swagger UI, pointed at /swagger/doc.json.
+const Page = ` + tick + `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"/>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = function () {
+      window.ui = SwaggerUIBundle({ url: "/swagger/doc.json", dom_id: "#swagger-ui" });
+    };
+  </script>
+</body>
+</html>` + tick + `
+`
+}
+
+// kitSwaggerSpec returns a minimal valid OpenAPI document used until `make docs`
+// regenerates the real one, so /swagger/doc.json always serves something.
+func kitSwaggerSpec(name string) string {
+	return fmt.Sprintf(`{
+  "swagger": "2.0",
+  "info": {
+    "title": %q,
+    "version": "1.0.0",
+    "description": "Run 'make docs' to regenerate this document from the code annotations."
+  },
+  "paths": {}
+}
+`, name+" API")
+}
+
 func kitServiceFile(module, pkg, typeName string) string {
 	return fmt.Sprintf(`package %[1]s
 
@@ -1846,6 +1906,15 @@ pkg/utils/         small shared helpers
 `+"```bash"+`
 curl http://localhost:8080/health/live
 curl http://localhost:8080/health/ready
+`+"```"+`
+
+## API Docs
+
+Swagger UI is served at `+"`/swagger`"+` (spec at `+"`/swagger/doc.json`"+`). Run
+`+"`make docs`"+` to regenerate `+"`docs/swagger.json`"+` from the handler annotations.
+
+`+"```bash"+`
+make docs && open http://localhost:8080/swagger
 `+"```"+`
 
 ## AI Agents and MCP
