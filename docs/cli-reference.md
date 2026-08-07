@@ -132,7 +132,9 @@ gokub remove auth
 
 `gokub add crud` accepts `--fields "name:type[:validate],..."` (types:
 string,int,int64,float64,bool,time,uuid,json; `?` marks optional; a third
-segment is a go-playground/validator rule). To adopt an existing table, pass
+segment is a go-playground/validator rule). `name:belongsTo=<table>` (alias
+`ref=<table>`) adds a `<name>_id` foreign key that REFERENCES `<table>(id)`
+(indexed; skipped for MongoDB). To adopt an existing table, pass
 `--from-sql <file.sql>` or `--sql "CREATE TABLE ..."` to derive the fields from
 its schema — `id`/`created_at`/`updated_at` are ignored, the resource name is
 taken from the table name when omitted, and no migration is written.

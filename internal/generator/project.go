@@ -412,7 +412,7 @@ This existing Go project is initialized for GOKUB-assisted development.
 
 - Read `+"`gokub.init`"+`, `+"`.gokub.yaml`"+`, and the relevant skill under `+"`.agents/skills`"+` before changing code.
 - Preserve the repository's existing architecture and conventions.
-- Scaffold new domains with GOKUB, giving the real fields, then write only the business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Types: string,int,int64,float64,bool,time,uuid,json; suffix ? = optional; a third `+"`:rule`"+` is a validator.
+- Scaffold new domains with GOKUB, giving the real fields, then write only the business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Types: string,int,int64,float64,bool,time,uuid,json; `+"`belongsTo=<table>`"+` (alias `+"`ref=<table>`"+`) adds a foreign key; suffix ? = optional; a third `+"`:rule`"+` is a validator.
 - Adopting an existing table? Derive fields from its schema: `+"`gokub add crud --from-sql schema.sql`"+` (or `+"`--sql \"CREATE TABLE ...\"`"+`, or the `+"`gokub_add_crud`"+` MCP tool with a `+"`sql`"+` argument). No migration is written since the table exists.
 - Use `+"`gokub add <feature>`"+` or GOKUB MCP tools for other supported scaffolds, then integrate generated code with existing application wiring.
 - Keep `+"`.gokub.yaml`"+` in sync with enabled capabilities.

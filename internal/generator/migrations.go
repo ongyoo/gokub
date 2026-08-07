@@ -45,6 +45,9 @@ func createTableSQL(table string, fields []Field) string {
 		if !f.Optional {
 			def += " NOT NULL"
 		}
+		if f.Refs != "" {
+			def += " REFERENCES " + f.Refs + "(id)"
+		}
 		b.WriteString(def + ",\n")
 	}
 	b.WriteString("    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\n")

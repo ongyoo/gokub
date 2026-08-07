@@ -10,6 +10,9 @@ import (
 // single CREATE TABLE statement (Postgres/MySQL flavors, case-insensitive).
 var createTableRe = regexp.MustCompile(`(?is)create\s+table\s+(?:if\s+not\s+exists\s+)?([^\s(]+)\s*\((.*)\)[^)]*;?\s*$`)
 
+// referencesRe captures the target table of a column-level REFERENCES clause.
+var referencesRe = regexp.MustCompile(`(?i)references\s+([^\s(]+)`)
+
 // managedColumns are supplied by GOKUB itself and never become domain fields.
 var managedColumns = map[string]bool{
 	"id":         true,
@@ -99,6 +102,14 @@ func parseCreateTable(sqlText string) (string, []Field, error) {
 			}
 		}
 		goName := fieldName(name)
+		refs := ""
+		if rm := referencesRe.FindStringSubmatch(col); rm != nil {
+			refs = unquoteIdent(rm[1])
+			if idx := strings.LastIndex(refs, "."); idx >= 0 {
+				refs = refs[idx+1:]
+			}
+			refs = strings.ToLower(refs)
+		}
 		fields = append(fields, Field{
 			Name:     goName,
 			JSONName: lowerFirst(goName),
@@ -107,6 +118,7 @@ func parseCreateTable(sqlText string) (string, []Field, error) {
 			SQLType:  def.sqlType,
 			Optional: optional,
 			Validate: validate,
+			Refs:     refs,
 		})
 	}
 	if len(fields) == 0 {

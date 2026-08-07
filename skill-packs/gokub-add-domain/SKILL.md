@@ -20,7 +20,9 @@ detected framework and database; your job is the business rules on top.
    - Field spec: `name:type[:validate],...` — types `string,int,int64,float64,bool,time,uuid,json`;
      suffix `?` makes a field optional; a third segment is a go-playground/validator
      rule (`email`, `min=2`, `oneof=paid pending`, ...).
-   - Example: `customer:string,total:float64,status:string:oneof=paid pending,paidAt:time,note:string?`
+   - Belongs-to foreign key: `name:belongsTo=<table>` (alias `ref=<table>`) generates a
+     `<name>_id` column that REFERENCES `<table>(id)` (indexed; skipped for MongoDB).
+   - Example: `customer:belongsTo=customers,total:float64,status:string:oneof=paid pending,paidAt:time,note:string?`
    This generates model, request DTO (with validation), repository (matching gorm /
    pgx / mongo), service, handler (with swagger docs), router, an httptest, and a
    SQL migration — and returns the wiring snippet.

@@ -14,6 +14,7 @@ type Field struct {
 	SQLType  string // SQL column type, e.g. TEXT, BIGINT
 	Optional bool   // omitempty / nullable
 	Validate string // go-playground/validator rule for the request DTO
+	Refs     string // referenced table for a belongs-to foreign key, else ""
 }
 
 // fieldTypes maps a spec type keyword to Go/SQL types and a default validator.
@@ -62,12 +63,16 @@ func parseFields(spec string) ([]Field, error) {
 		typeName := strings.TrimSpace(parts[1])
 		optional := strings.HasSuffix(typeName, "?")
 		typeName = strings.TrimSuffix(typeName, "?")
+		if !resourceNamePattern.MatchString(name) {
+			return nil, fmt.Errorf("field name %q must be a valid identifier", name)
+		}
+		if table, ok := relationTable(typeName); ok {
+			fields = append(fields, relationField(name, table, optional))
+			continue
+		}
 		def, ok := fieldTypes[typeName]
 		if !ok {
 			return nil, fmt.Errorf("field %q has unknown type %q", name, typeName)
-		}
-		if !resourceNamePattern.MatchString(name) {
-			return nil, fmt.Errorf("field name %q must be a valid identifier", name)
 		}
 		validate := def.validate
 		if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" {
@@ -95,6 +100,41 @@ func parseFields(spec string) ([]Field, error) {
 		return defaultFields(), nil
 	}
 	return fields, nil
+}
+
+// relationTable reports whether a spec type declares a belongs-to relation
+// ("belongsTo=table" or "ref=table") and returns the referenced table. An empty
+// table defaults later to the pluralized field name.
+func relationTable(typeName string) (string, bool) {
+	for _, prefix := range []string{"belongsTo=", "belongsto=", "ref=", "references="} {
+		if strings.HasPrefix(typeName, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(typeName, prefix)), true
+		}
+	}
+	return "", false
+}
+
+// relationField builds a foreign-key field for a belongs-to relation: a
+// <name>_id TEXT column referencing table(id).
+func relationField(name, table string, optional bool) Field {
+	base := exported(name)
+	if table == "" {
+		table = featureName(name) + "s"
+	}
+	validate := ""
+	if !optional {
+		validate = "required"
+	}
+	return Field{
+		Name:     base + "ID",
+		JSONName: lowerFirst(base) + "Id",
+		Column:   snakeCase(name) + "_id",
+		GoType:   "string",
+		SQLType:  "TEXT",
+		Optional: optional,
+		Validate: validate,
+		Refs:     table,
+	}
 }
 
 // fieldName converts a spec name to an exported Go identifier, preserving
@@ -140,8 +180,18 @@ func modelFieldLines(fields []Field, database string) string {
 		case "mongodb":
 			tag += fmt.Sprintf(" bson:%q", f.Column)
 		case "postgres": // gorm
+			gormTag := ""
 			if !f.Optional {
-				tag += " gorm:\"not null\""
+				gormTag = "not null"
+			}
+			if f.Refs != "" {
+				if gormTag != "" {
+					gormTag += ";"
+				}
+				gormTag += "index"
+			}
+			if gormTag != "" {
+				tag += fmt.Sprintf(" gorm:%q", gormTag)
 			}
 		}
 		fmt.Fprintf(&b, "\t%s %s `%s`\n", f.Name, f.GoType, tag)
@@ -179,10 +229,11 @@ func optionalOmit(f Field) string {
 	return ""
 }
 
-// searchColumn returns the first string column to power List search, or "".
+// searchColumn returns the first free-text string column to power List search,
+// or "". Foreign-key columns are skipped — they hold identifiers, not text.
 func searchColumn(fields []Field) string {
 	for _, f := range fields {
-		if f.GoType == "string" {
+		if f.GoType == "string" && f.Refs == "" {
 			return f.Column
 		}
 	}
@@ -282,6 +333,9 @@ func sqlColumnDefs(fields []Field) string {
 		def := f.Column + " " + f.SQLType
 		if !f.Optional {
 			def += " NOT NULL"
+		}
+		if f.Refs != "" {
+			def += " REFERENCES " + f.Refs + "(id)"
 		}
 		parts = append(parts, def)
 	}
