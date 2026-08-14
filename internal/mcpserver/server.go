@@ -137,6 +137,7 @@ func tools() []tool {
 			"fields": map[string]any{"type": "string", "description": "Field spec name:type[:validate],... e.g. customer:belongsTo=customers,total:float64,paidAt:time,note:string?. Types: string,int,int64,float64,bool,time,uuid,json; belongsTo=<table> (alias ref=<table>) adds a <name>_id foreign key referencing that table; suffix ? marks optional; a third segment is a go-playground/validator rule. Omit for a default Name/Price model."},
 			"sql":    map[string]any{"type": "string", "description": "A CREATE TABLE statement to derive fields from (adopting an existing table). id/created_at/updated_at columns are ignored and no migration is written."},
 			"auth":   map[string]any{"type": "boolean", "description": "Protect the generated routes with RequireAuth (JWT bearer via pkg/auth). The wiring snippet passes middleware.RequireAuth()."},
+			"seed":   map[string]any{"type": "boolean", "description": "Also generate a deterministic sample-data seeder (Seed) and a cmd/seed-<name> runner. Requires a database."},
 		})},
 		{Name: "gokub_new_project", Description: "Scaffold a new production-ready GOKUB service (cmd/<name>-service, an example domain, pkg/*, config, .env, Docker, CI) for the chosen framework and database, in a subdirectory named after the project.", InputSchema: object(map[string]any{
 			"name":      map[string]any{"type": "string", "description": "Project and directory name."},
@@ -259,6 +260,7 @@ func callTool(root string, call toolCall) (string, error) {
 		fields := stringArgument(call.Arguments, "fields")
 		sql := stringArgument(call.Arguments, "sql")
 		auth := boolArgument(call.Arguments, "auth")
+		seed := boolArgument(call.Arguments, "seed")
 		if strings.TrimSpace(name) == "" && strings.TrimSpace(sql) == "" {
 			return "", fmt.Errorf("name is required (or provide sql to derive it)")
 		}
@@ -267,12 +269,12 @@ func callTool(root string, call toolCall) (string, error) {
 			return "", err
 		}
 		if strings.TrimSpace(sql) != "" {
-			resolved, err := generator.AddCRUDFromSQL(root, name, sql, auth)
+			resolved, err := generator.AddCRUDFromSQL(root, name, sql, auth, seed)
 			if err != nil {
 				return "", err
 			}
 			name = resolved
-		} else if err := generator.AddCRUD(root, name, fields, auth); err != nil {
+		} else if err := generator.AddCRUD(root, name, fields, auth, seed); err != nil {
 			return "", err
 		}
 		manifest.AddFeature(&m, "crud:"+name)

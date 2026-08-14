@@ -930,6 +930,7 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	fromSQL := fs.String("from-sql", "", "path to a .sql file with a CREATE TABLE to derive fields from")
 	sqlInline := fs.String("sql", "", "inline CREATE TABLE statement to derive fields from")
 	authFlag := fs.Bool("auth", false, "protect the generated routes with RequireAuth (JWT bearer)")
+	seedFlag := fs.Bool("seed", false, "generate a sample-data seeder and cmd/seed-<name> runner")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -946,13 +947,13 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 			}
 			sqlText = string(data)
 		}
-		resolved, err := generator.AddCRUDFromSQL(".", name, sqlText, *authFlag)
+		resolved, err := generator.AddCRUDFromSQL(".", name, sqlText, *authFlag, *seedFlag)
 		if err != nil {
 			return err
 		}
 		name = resolved
 	} else if feature == "crud" {
-		if err := generator.AddCRUD(".", name, *fieldsSpec, *authFlag); err != nil {
+		if err := generator.AddCRUD(".", name, *fieldsSpec, *authFlag, *seedFlag); err != nil {
 			return err
 		}
 	} else if err := generator.AddFeature(".", feature, name); err != nil {
@@ -975,6 +976,10 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 		fmt.Fprintf(out, "  %s\n", p.dim("wire it into your server setup:"))
 		for _, line := range strings.Split(generator.CRUDWiringSnippet(m.Module, name, *authFlag), "\n") {
 			fmt.Fprintf(out, "    %s\n", p.silver(line))
+		}
+		if *seedFlag {
+			fmt.Fprintf(out, "  %s\n", p.dim("seed sample data:"))
+			fmt.Fprintf(out, "    %s\n", p.silver("go run ./cmd/seed-"+generator.FeatureName(name)+" -n 50"))
 		}
 	}
 	return nil
@@ -1993,6 +1998,7 @@ func help(args []string, out io.Writer) {
 		commandLine(out, `gokub add crud order --fields "customer:string,total:float64,paidAt:time"`, "")
 		commandLine(out, "gokub add crud --from-sql schema.sql", "derive fields from an existing table")
 		commandLine(out, "gokub add crud order --auth", "protect routes with JWT RequireAuth")
+		commandLine(out, "gokub add crud order --seed", "generate a sample-data seeder + cmd/seed-order")
 		commandLine(out, "gokub add kafka", "")
 		commandLine(out, "gokub add model user --from user.json", "")
 	case "remove":

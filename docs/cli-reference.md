@@ -135,7 +135,9 @@ string,int,int64,float64,bool,time,uuid,json; `?` marks optional; a third
 segment is a go-playground/validator rule). `name:belongsTo=<table>` (alias
 `ref=<table>`) adds a `<name>_id` foreign key that REFERENCES `<table>(id)`
 (indexed; skipped for MongoDB). Add `--auth` to protect the generated routes
-with a JWT bearer `RequireAuth` middleware (`pkg/auth`, `JWT_SECRET`). To adopt
+with a JWT bearer `RequireAuth` middleware (`pkg/auth`, `JWT_SECRET`). Add
+`--seed` to generate a deterministic sample-data seeder plus a
+`cmd/seed-<name>` runner (`go run ./cmd/seed-<name> -n 50`). To adopt
 an existing table, pass
 `--from-sql <file.sql>` or `--sql "CREATE TABLE ..."` to derive the fields from
 its schema — `id`/`created_at`/`updated_at` are ignored, the resource name is

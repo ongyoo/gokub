@@ -24,6 +24,8 @@ detected framework and database; your job is the business rules on top.
      `<name>_id` column that REFERENCES `<table>(id)` (indexed; skipped for MongoDB).
    - Add `--auth` (CLI) or `auth: true` (`gokub_add_crud` MCP tool) to guard the routes
      with a JWT bearer `RequireAuth` middleware; the printed wiring snippet includes it.
+   - Add `--seed` (CLI) or `seed: true` (MCP) to generate a deterministic sample-data
+     `Seed` helper and a `cmd/seed-<name>` runner (`go run ./cmd/seed-<name> -n 50`).
    - Example: `customer:belongsTo=customers,total:float64,status:string:oneof=paid pending,paidAt:time,note:string?`
    This generates model, request DTO (with validation), repository (matching gorm /
    pgx / mongo), service, handler (with swagger docs), router, an httptest, and a

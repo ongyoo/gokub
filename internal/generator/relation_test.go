@@ -69,7 +69,7 @@ func TestAddCRUDRelationBuilds(t *testing.T) {
 					t.Fatal(err)
 				}
 				project := filepath.Join(root, "svc")
-				if err := AddCRUD(project, "order", "title:string,customer:belongsTo=customers,total:float64", false); err != nil {
+				if err := AddCRUD(project, "order", "title:string,customer:belongsTo=customers,total:float64", false, false); err != nil {
 					t.Fatal(err)
 				}
 				for _, args := range [][]string{{"mod", "tidy"}, {"build", "./..."}, {"vet", "./..."}, {"test", "./..."}} {

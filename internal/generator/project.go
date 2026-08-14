@@ -136,7 +136,7 @@ func AddFeature(root, feature, name string) error {
 	}
 	switch feature {
 	case "crud":
-		return addCRUD(root, name, "", false)
+		return addCRUD(root, name, "", false, false)
 	case "kafka", "rabbitmq", "nats":
 		return wireMessaging(root, feature)
 	case "auth", "redis", "postgres", "mongodb", "grpc", "cron", "email", "websocket", "otel", "outbox":
@@ -172,24 +172,26 @@ func CRUDWiringSnippet(module, name string, auth bool) string {
 
 // AddCRUD generates a domain module for name. fieldsSpec is an optional
 // "name:type[:validate],..." list; empty uses the default Name/Price fields.
-// When auth is true the domain's routes are protected with RequireAuth.
-func AddCRUD(root, name, fieldsSpec string, auth bool) error {
-	return addCRUD(root, name, fieldsSpec, auth)
+// When auth is true the domain's routes are protected with RequireAuth. When
+// seed is true a deterministic sample-data seeder and a cmd/seed-<name> runner
+// are generated.
+func AddCRUD(root, name, fieldsSpec string, auth, seed bool) error {
+	return addCRUD(root, name, fieldsSpec, auth, seed)
 }
 
-func addCRUD(root, name, fieldsSpec string, auth bool) error {
+func addCRUD(root, name, fieldsSpec string, auth, seed bool) error {
 	fields, err := parseFields(fieldsSpec)
 	if err != nil {
 		return err
 	}
-	return addCRUDFields(root, name, fields, true, auth)
+	return addCRUDFields(root, name, fields, true, auth, seed)
 }
 
 // AddCRUDFromSQL derives a domain from a CREATE TABLE statement and generates
 // its module. When name is empty it is derived from the table name. No
 // migration is written because the source table already exists. It returns the
 // resolved resource name for wiring output.
-func AddCRUDFromSQL(root, name, sqlText string, auth bool) (string, error) {
+func AddCRUDFromSQL(root, name, sqlText string, auth, seed bool) (string, error) {
 	table, fields, err := parseCreateTable(sqlText)
 	if err != nil {
 		return "", err
@@ -197,10 +199,10 @@ func AddCRUDFromSQL(root, name, sqlText string, auth bool) (string, error) {
 	if name == "" {
 		name = singularize(table)
 	}
-	return name, addCRUDFields(root, name, fields, false, auth)
+	return name, addCRUDFields(root, name, fields, false, auth, seed)
 }
 
-func addCRUDFields(root, name string, fields []Field, writeMigration, auth bool) error {
+func addCRUDFields(root, name string, fields []Field, writeMigration, auth, seed bool) error {
 	if !resourceNamePattern.MatchString(name) {
 		return fmt.Errorf("resource name %q must contain only letters, numbers, hyphens, or underscores", name)
 	}
@@ -240,6 +242,14 @@ func addCRUDFields(root, name string, fields []Field, writeMigration, auth bool)
 	if auth {
 		shared[filepath.Join(root, "pkg", "auth", "auth.go")] = kitAuthCoreFile()
 		shared[filepath.Join(root, "pkg", "middleware", framework, "auth.go")] = kitAuthMiddlewareFile(m.Module, framework)
+	}
+	if seed {
+		if database == "postgres" || database == "pgx" || database == "mongodb" {
+			files[filepath.Join(dir, "seed.go")] = kitSeedFile(pkg, typeName, fields)
+			files[filepath.Join(root, "cmd", "seed-"+pkg, "main.go")] = kitSeedCmdFile(m.Module, pkg, database)
+		} else {
+			return fmt.Errorf("--seed requires a database (postgres, pgx, or mongodb)")
+		}
 	}
 	for path, content := range shared {
 		if err := writeNew(path, content); err != nil {
@@ -578,6 +588,9 @@ tmp
 *.log
 `
 }
+
+// FeatureName returns the normalized package/directory name for a resource.
+func FeatureName(name string) string { return featureName(name) }
 
 func featureName(name string) string {
 	name = strings.ReplaceAll(name, "-", "")

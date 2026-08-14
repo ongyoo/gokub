@@ -35,7 +35,7 @@ func TestAddCRUDAuthBuilds(t *testing.T) {
 				t.Fatal(err)
 			}
 			project := filepath.Join(root, "svc")
-			if err := AddCRUD(project, "order", "title:string,total:float64", true); err != nil {
+			if err := AddCRUD(project, "order", "title:string,total:float64", true, false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := os.Stat(filepath.Join(project, "pkg", "auth", "auth.go")); err != nil {

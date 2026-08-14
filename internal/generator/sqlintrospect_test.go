@@ -88,7 +88,7 @@ func TestAddCRUDFromSQLBuilds(t *testing.T) {
 		created_at TIMESTAMPTZ,
 		updated_at TIMESTAMPTZ
 	);`
-	name, err := AddCRUDFromSQL(project, "", sql, false)
+	name, err := AddCRUDFromSQL(project, "", sql, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
