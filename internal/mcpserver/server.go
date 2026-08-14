@@ -136,6 +136,7 @@ func tools() []tool {
 			"name":   map[string]any{"type": "string", "description": "Domain/resource name, e.g. order. Optional when sql is given (derived from the table name)."},
 			"fields": map[string]any{"type": "string", "description": "Field spec name:type[:validate],... e.g. customer:belongsTo=customers,total:float64,paidAt:time,note:string?. Types: string,int,int64,float64,bool,time,uuid,json; belongsTo=<table> (alias ref=<table>) adds a <name>_id foreign key referencing that table; suffix ? marks optional; a third segment is a go-playground/validator rule. Omit for a default Name/Price model."},
 			"sql":    map[string]any{"type": "string", "description": "A CREATE TABLE statement to derive fields from (adopting an existing table). id/created_at/updated_at columns are ignored and no migration is written."},
+			"auth":   map[string]any{"type": "boolean", "description": "Protect the generated routes with RequireAuth (JWT bearer via pkg/auth). The wiring snippet passes middleware.RequireAuth()."},
 		})},
 		{Name: "gokub_new_project", Description: "Scaffold a new production-ready GOKUB service (cmd/<name>-service, an example domain, pkg/*, config, .env, Docker, CI) for the chosen framework and database, in a subdirectory named after the project.", InputSchema: object(map[string]any{
 			"name":      map[string]any{"type": "string", "description": "Project and directory name."},
@@ -257,6 +258,7 @@ func callTool(root string, call toolCall) (string, error) {
 		name := stringArgument(call.Arguments, "name")
 		fields := stringArgument(call.Arguments, "fields")
 		sql := stringArgument(call.Arguments, "sql")
+		auth := boolArgument(call.Arguments, "auth")
 		if strings.TrimSpace(name) == "" && strings.TrimSpace(sql) == "" {
 			return "", fmt.Errorf("name is required (or provide sql to derive it)")
 		}
@@ -265,12 +267,12 @@ func callTool(root string, call toolCall) (string, error) {
 			return "", err
 		}
 		if strings.TrimSpace(sql) != "" {
-			resolved, err := generator.AddCRUDFromSQL(root, name, sql)
+			resolved, err := generator.AddCRUDFromSQL(root, name, sql, auth)
 			if err != nil {
 				return "", err
 			}
 			name = resolved
-		} else if err := generator.AddCRUD(root, name, fields); err != nil {
+		} else if err := generator.AddCRUD(root, name, fields, auth); err != nil {
 			return "", err
 		}
 		manifest.AddFeature(&m, "crud:"+name)
@@ -280,7 +282,7 @@ func callTool(root string, call toolCall) (string, error) {
 		if err := generator.TidyModule(root); err != nil {
 			return "", fmt.Errorf("resolve dependencies: %w", err)
 		}
-		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name), nil
+		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name, auth), nil
 	case "gokub_new_project":
 		name := stringArgument(call.Arguments, "name")
 		module := stringArgument(call.Arguments, "module")
@@ -417,4 +419,9 @@ func toolResult(text string, err error) map[string]any {
 func stringArgument(arguments map[string]any, name string) string {
 	value, _ := arguments[name].(string)
 	return strings.TrimSpace(value)
+}
+
+func boolArgument(arguments map[string]any, name string) bool {
+	value, _ := arguments[name].(bool)
+	return value
 }

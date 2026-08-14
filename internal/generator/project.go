@@ -136,7 +136,7 @@ func AddFeature(root, feature, name string) error {
 	}
 	switch feature {
 	case "crud":
-		return addCRUD(root, name, "")
+		return addCRUD(root, name, "", false)
 	case "kafka", "rabbitmq", "nats":
 		return wireMessaging(root, feature)
 	case "auth", "redis", "postgres", "mongodb", "grpc", "cron", "email", "websocket", "otel", "outbox":
@@ -155,35 +155,41 @@ func AddFeature(root, feature, name string) error {
 }
 
 // CRUDWiringSnippet returns Go the user pastes into their server setup to wire a
-// generated domain (import, service, migration, routes).
-func CRUDWiringSnippet(module, name string) string {
+// generated domain (import, service, migration, routes). When auth is true the
+// routes are guarded with the RequireAuth middleware.
+func CRUDWiringSnippet(module, name string, auth bool) string {
 	pkg := featureName(name)
+	routeArgs := fmt.Sprintf("%s.NewHandler(%sSvc)", pkg, pkg)
+	if auth {
+		routeArgs += ", middleware.RequireAuth()"
+	}
 	return fmt.Sprintf("import %q\n\n"+
 		"%sSvc := %s.NewService(%s.NewRepository(database), events.NewPublisherFromEnvOrNoop())\n"+
 		"_ = %sSvc.AutoMigrate(context.Background())\n"+
-		"%s.SetRoutes(api.Group(\"/%ss\"), %s.NewHandler(%sSvc))",
-		module+"/internal/"+pkg, pkg, pkg, pkg, pkg, pkg, pkg, pkg, pkg)
+		"%s.SetRoutes(api.Group(\"/%ss\"), %s)",
+		module+"/internal/"+pkg, pkg, pkg, pkg, pkg, pkg, pkg, routeArgs)
 }
 
 // AddCRUD generates a domain module for name. fieldsSpec is an optional
 // "name:type[:validate],..." list; empty uses the default Name/Price fields.
-func AddCRUD(root, name, fieldsSpec string) error {
-	return addCRUD(root, name, fieldsSpec)
+// When auth is true the domain's routes are protected with RequireAuth.
+func AddCRUD(root, name, fieldsSpec string, auth bool) error {
+	return addCRUD(root, name, fieldsSpec, auth)
 }
 
-func addCRUD(root, name, fieldsSpec string) error {
+func addCRUD(root, name, fieldsSpec string, auth bool) error {
 	fields, err := parseFields(fieldsSpec)
 	if err != nil {
 		return err
 	}
-	return addCRUDFields(root, name, fields, true)
+	return addCRUDFields(root, name, fields, true, auth)
 }
 
 // AddCRUDFromSQL derives a domain from a CREATE TABLE statement and generates
 // its module. When name is empty it is derived from the table name. No
 // migration is written because the source table already exists. It returns the
 // resolved resource name for wiring output.
-func AddCRUDFromSQL(root, name, sqlText string) (string, error) {
+func AddCRUDFromSQL(root, name, sqlText string, auth bool) (string, error) {
 	table, fields, err := parseCreateTable(sqlText)
 	if err != nil {
 		return "", err
@@ -191,10 +197,10 @@ func AddCRUDFromSQL(root, name, sqlText string) (string, error) {
 	if name == "" {
 		name = singularize(table)
 	}
-	return name, addCRUDFields(root, name, fields, false)
+	return name, addCRUDFields(root, name, fields, false, auth)
 }
 
-func addCRUDFields(root, name string, fields []Field, writeMigration bool) error {
+func addCRUDFields(root, name string, fields []Field, writeMigration, auth bool) error {
 	if !resourceNamePattern.MatchString(name) {
 		return fmt.Errorf("resource name %q must contain only letters, numbers, hyphens, or underscores", name)
 	}
@@ -230,6 +236,10 @@ func addCRUDFields(root, name string, fields []Field, writeMigration bool) error
 		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName, fields),
 		filepath.Join(dir, "handler_test.go"): kitHandlerTestFile(framework, pkg, fields),
 		filepath.Join(dir, "router.go"):       kitRouterFile(framework, pkg),
+	}
+	if auth {
+		shared[filepath.Join(root, "pkg", "auth", "auth.go")] = kitAuthCoreFile()
+		shared[filepath.Join(root, "pkg", "middleware", framework, "auth.go")] = kitAuthMiddlewareFile(m.Module, framework)
 	}
 	for path, content := range shared {
 		if err := writeNew(path, content); err != nil {

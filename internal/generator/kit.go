@@ -1805,6 +1805,8 @@ PORT=8080
 LOG_LEVEL=debug
 APP_ENCRYPTION_KEY=%s
 CORS_ALLOW_ORIGIN=*
+# JWT signing secret for routes generated with --auth (RequireAuth).
+JWT_SECRET=change-me
 
 %s`, name, encryptionKey, databaseBlock)
 	switch messaging {
