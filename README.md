@@ -36,10 +36,15 @@ pkg/                  api · crypto · database (gorm/mongo) · error · httpser
 
 | | |
 |---|---|
-| 🧩 **Framework choice** | Generate for **Gin**, **Fiber**, or **Echo** — only the chosen one, no dead code |
-| 🗄️ **PostgreSQL or MongoDB** | Pick your store — gorm+Postgres or the Mongo driver — per domain, ready to extend |
+| 🧩 **Framework choice** | Generate for **Gin**, **Fiber** (v3 or v2), or **Echo** — only the chosen one, no dead code |
+| 🗄️ **Postgres, pgx, or MongoDB** | Pick your store — gorm+Postgres, raw pgx, or the Mongo driver — per domain, ready to extend |
+| 🏗️ **Typed fields & relations** | `--fields "customer:belongsTo=customers,total:float64,note:string?"` → typed model, DTO, DB columns, and a real foreign key |
+| 🧬 **Adopt existing tables** | `gokub add crud --from-sql schema.sql` derives a full domain from a `CREATE TABLE` |
 | 🔧 **Config in pieces** | `DB_HOST` · `DB_PORT` · `DB_USER` · `DB_PASSWORD` · `DB_NAME` … assembled into a DSN, or override with `DATABASE_URL` |
-| ✅ **Validated requests** | `go-playground/validator` tags, rejected with 400 before your service runs |
+| ✅ **Validated requests** | `go-playground/validator` tags, rejected with 400 before your service runs; internal errors never leak to clients |
+| 📖 **Swagger UI** | Served at `/swagger` out of the box; `make docs` regenerates the spec from annotations |
+| 🔑 **Route auth** | `--auth` guards a domain with a JWT bearer `RequireAuth` middleware |
+| 🌱 **Seed data** | `--seed` generates a deterministic sample-data seeder and a `cmd/seed-<name>` runner |
 | 🔐 **Encryption built in** | AES-256-GCM helpers + a `Secret` column type that encrypts values at rest |
 | 📨 **Real messaging** | RabbitMQ / Kafka / NATS publishers, swappable with `enable` · `switch` · `disable` |
 | 🛡️ **Hardened HTTP** | Timeouts, graceful shutdown, request-id, CORS, secure headers, panic recovery |
@@ -79,8 +84,8 @@ questions — nothing that doesn't change the output:
 Project name      example-api
 Go module         github.com/example/example-api
 Go version        1.26 (recommended)
-Framework         gin | fiber | echo
-Database          postgres | mongodb
+Framework         gin | fiber | fiber-v2 | echo
+Database          postgres | pgx | mongodb
 Messaging         none
 Vibe coding       all        ← AI assistants: all | codex | claude | copilot | gemini | none
 Recipe            none
@@ -116,6 +121,9 @@ Run `gokub` inside a project for the command center, or use commands directly:
 |---|---|
 | Add GOKUB + AI skills to an existing Go project | `gokub init` |
 | Add a CRUD domain | `gokub add crud product` |
+| …with typed fields & a foreign key | `gokub add crud order --fields "customer:belongsTo=customers,total:float64,paidAt:time"` |
+| …from an existing table | `gokub add crud --from-sql schema.sql` |
+| …protected + with seed data | `gokub add crud order --auth --seed` |
 | Add a custom named module | `gokub add custom orders` |
 | Generate a model from a file | `gokub add model user --from user.json` |
 | Generate a model from inline JSON | `gokub add model user --json '{"id":1,"name":"Ada"}'` |
