@@ -114,9 +114,28 @@ install -m 0755 \
 echo "Installed GOKUB ${VERSION} to ${INSTALL_DIR}/${PROJECT}"
 
 case ":${PATH}:" in
-  *":${INSTALL_DIR}:"*) ;;
+  *":${INSTALL_DIR}:"*)
+    # Already on PATH — nothing to do.
+    ;;
   *)
-    echo "Add this directory to PATH:"
-    echo "  export PATH=\"${INSTALL_DIR}:\$PATH\""
+    path_line="export PATH=\"${INSTALL_DIR}:\$PATH\""
+    profile=""
+    case "$(basename "${SHELL:-}")" in
+      zsh) profile="${ZDOTDIR:-$HOME}/.zprofile" ;;
+      bash) profile="${HOME}/.bash_profile" ;;
+    esac
+
+    if [[ -n "${GOKUB_NO_MODIFY_PATH:-}" || -z "$profile" ]]; then
+      echo "Add this directory to PATH:"
+      echo "  ${path_line}"
+    else
+      touch "$profile"
+      if ! grep -qF -- "$path_line" "$profile" 2>/dev/null; then
+        printf '\n# Added by the GOKUB installer\n%s\n' "$path_line" >>"$profile"
+      fi
+      echo "Added ${INSTALL_DIR} to PATH in ${profile}."
+      echo "Open a new terminal, or run:  source ${profile}"
+      echo "(set GOKUB_NO_MODIFY_PATH=1 to skip this next time.)"
+    fi
     ;;
 esac
