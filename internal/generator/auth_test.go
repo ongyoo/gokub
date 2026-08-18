@@ -11,11 +11,11 @@ import (
 )
 
 func TestCRUDWiringSnippetAuth(t *testing.T) {
-	plain := CRUDWiringSnippet("github.com/example/svc", "order", false)
+	plain := CRUDWiringSnippet("github.com/example/svc", "order", "postgres", false)
 	if strings.Contains(plain, "RequireAuth") {
 		t.Errorf("plain snippet should not require auth:\n%s", plain)
 	}
-	guarded := CRUDWiringSnippet("github.com/example/svc", "order", true)
+	guarded := CRUDWiringSnippet("github.com/example/svc", "order", "postgres", true)
 	if !strings.Contains(guarded, "middleware.RequireAuth()") {
 		t.Errorf("auth snippet missing RequireAuth:\n%s", guarded)
 	}

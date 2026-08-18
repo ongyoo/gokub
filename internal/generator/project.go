@@ -156,18 +156,23 @@ func AddFeature(root, feature, name string) error {
 
 // CRUDWiringSnippet returns Go the user pastes into their server setup to wire a
 // generated domain (import, service, migration, routes). When auth is true the
-// routes are guarded with the RequireAuth middleware.
-func CRUDWiringSnippet(module, name string, auth bool) string {
+// routes are guarded with the RequireAuth middleware. database selects the
+// repository constructor (in-memory NewRepository() when "none").
+func CRUDWiringSnippet(module, name, database string, auth bool) string {
 	pkg := featureName(name)
 	routeArgs := fmt.Sprintf("%s.NewHandler(%sSvc)", pkg, pkg)
 	if auth {
 		routeArgs += ", middleware.RequireAuth()"
 	}
+	repoCtor := pkg + ".NewRepository(database)"
+	if normalizeDatabase(database) == "none" {
+		repoCtor = pkg + ".NewRepository()"
+	}
 	return fmt.Sprintf("import %q\n\n"+
-		"%sSvc := %s.NewService(%s.NewRepository(database), events.NewPublisherFromEnvOrNoop())\n"+
+		"%sSvc := %s.NewService(%s, events.NewPublisherFromEnvOrNoop())\n"+
 		"_ = %sSvc.AutoMigrate(context.Background())\n"+
 		"%s.SetRoutes(api.Group(\"/%ss\"), %s)",
-		module+"/internal/"+pkg, pkg, pkg, pkg, pkg, pkg, pkg, routeArgs)
+		module+"/internal/"+pkg, pkg, pkg, repoCtor, pkg, pkg, pkg, routeArgs)
 }
 
 // AddCRUD generates a domain module for name. fieldsSpec is an optional

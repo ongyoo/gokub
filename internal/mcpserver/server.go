@@ -284,7 +284,7 @@ func callTool(root string, call toolCall) (string, error) {
 		if err := generator.TidyModule(root); err != nil {
 			return "", fmt.Errorf("resolve dependencies: %w", err)
 		}
-		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name, auth), nil
+		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name, m.Database, auth), nil
 	case "gokub_new_project":
 		name := stringArgument(call.Arguments, "name")
 		module := stringArgument(call.Arguments, "module")

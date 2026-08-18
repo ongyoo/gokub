@@ -53,6 +53,8 @@ func normalizeFramework(framework string) string {
 // mongodb (mongo driver), pgx (pgx pool + SQL), or postgres (gorm).
 func normalizeDatabase(database string) string {
 	switch database {
+	case "none":
+		return "none"
 	case "mongodb":
 		return "mongodb"
 	case "pgx":
@@ -141,6 +143,8 @@ func newKitProject(root string, m manifest.Manifest) error {
 		return err
 	}
 
+	hasDB := database != "none"
+
 	dirs := []string{
 		"cmd/" + service,
 		"config",
@@ -148,7 +152,6 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"internal/" + domain,
 		"pkg/api",
 		"pkg/crypto",
-		"pkg/database/" + databaseDir(database),
 		"pkg/error",
 		"pkg/httpserver/" + m.Framework,
 		"pkg/middleware/" + m.Framework,
@@ -160,6 +163,9 @@ func newKitProject(root string, m manifest.Manifest) error {
 		".vscode",
 		".run",
 		".codex",
+	}
+	if hasDB {
+		dirs = append(dirs, "pkg/database/"+databaseDir(database))
 	}
 	for _, dir := range dirs {
 		if err := os.MkdirAll(filepath.Join(target, dir), 0o755); err != nil {
@@ -208,6 +214,10 @@ func newKitProject(root string, m manifest.Manifest) error {
 	}
 	for name, content := range agentFilesFor(m) {
 		files[name] = content
+	}
+	if !hasDB {
+		delete(files, "pkg/database/"+databaseDir(database)+"/"+databaseDir(database)+".go")
+		delete(files, "docker-compose.yml")
 	}
 	for name, content := range files {
 		if err := writeNew(filepath.Join(target, name), content); err != nil {
@@ -290,6 +300,9 @@ func agentFilesFor(m manifest.Manifest) map[string]string {
 }
 
 func kitConfigFile(database string) string {
+	if database == "none" {
+		return kitNoneConfigFile()
+	}
 	if database == "mongodb" {
 		return kitMongoConfigFile()
 	}
@@ -734,6 +747,9 @@ type %[3]s struct {
 }
 
 func kitRepositoryFile(pkg, typeName, database string, fields []Field) string {
+	if database == "none" {
+		return kitNoneRepositoryFile(pkg, typeName, fields)
+	}
 	if database == "mongodb" {
 		return kitMongoRepositoryFile(pkg, typeName, fields)
 	}
@@ -1638,6 +1654,9 @@ func Atoi(s string, fallback int) int {
 }
 
 func kitMakefile(service, database string) string {
+	if database == "none" {
+		return kitMakefileNone(service)
+	}
 	dbService := "postgres"
 	if database == "mongodb" {
 		dbService = "mongo"
@@ -1798,6 +1817,9 @@ DB_NAME=app
 # DB_PASSWORD=
 # DATABASE_URL=mongodb://localhost:27017
 `
+	}
+	if database == "none" {
+		databaseBlock = "# This project has no database (in-memory repository).\n"
 	}
 	base := fmt.Sprintf(`# %s
 APP_ENV=local

@@ -5,6 +5,9 @@ import "fmt"
 // kitMainFile returns the cmd/<service>/main.go entrypoint wired for the chosen
 // HTTP framework.
 func kitMainFile(module, framework, domain, database string) string {
+	if database == "none" {
+		return kitMainFileNone(module, framework, domain)
+	}
 	switch framework {
 	case "fiber":
 		return kitFiberMain(module, domain, database)
