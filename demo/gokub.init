@@ -1,0 +1,8 @@
+# This project is initialized for GOKUB.
+schema_version: 1
+cli_version: 0.1.0
+manifest: .gokub.yaml
+project: demo
+module: github.com/acme/demo
+agent_skills: enabled
+mcp: enabled

@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+dist/
+*.log
+tmp/
+coverage.out
+.idea/
+.DS_Store
+.gokub.yaml*.bak

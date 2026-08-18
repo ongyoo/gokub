@@ -2,34 +2,64 @@ package generator
 
 import "fmt"
 
-// kitMainFile returns the cmd/<service>/main.go entrypoint wired for the chosen
-// HTTP framework.
+// kitMainFile returns the cmd/<service>/main.go entrypoint. It is framework
+// agnostic: the httpserver package (selected by import path) exposes the same
+// UseDefaults/RegisterHealth/RegisterSwagger/API surface for every framework.
+// A database=none project drops the db.Open block and passes a nil readiness
+// probe with an argument-less in-memory repository.
 func kitMainFile(module, framework, domain, database string) string {
-	if database == "none" {
-		return kitMainFileNone(module, framework, domain)
+	dbImport, openBlock, readyArg, repoArg := "", "", "nil", ""
+	if database != "none" {
+		dbImport = fmt.Sprintf("\tdb \"%s/pkg/database/%s\"\n", module, databaseDir(database))
+		openBlock = fmt.Sprintf("\tdatabase, err := db.Open(%s)\n"+
+			"\tif err != nil {\n\t\tlogrus.Fatalf(\"connect database: %%v\", err)\n\t}\n\n", dbOpenArgs(database))
+		readyArg = "func() error { return db.Ping(database) }"
+		repoArg = "database"
 	}
-	switch framework {
-	case "fiber":
-		return kitFiberMain(module, domain, database)
-	case "fiber-v2":
-		return kitFiberV2Main(module, domain, database)
-	case "echo":
-		return kitEchoMain(module, domain, database)
-	default:
-		return kitGinMain(module, domain, database)
+	return fmt.Sprintf(`package main
+
+import (
+	"context"
+
+	"github.com/sirupsen/logrus"
+
+	"%[1]s/config"
+	"%[1]s/internal/app/events"
+	"%[1]s/internal/%[2]s"
+%[4]s	httpserver "%[1]s/pkg/httpserver/%[3]s"
+)
+
+func main() {
+	cfg := config.Load()
+
+%[5]s	server := httpserver.NewServer(cfg.Port)
+	server.UseDefaults()
+	server.RegisterHealth(%[6]s)
+	server.RegisterSwagger()
+
+	service := %[2]s.NewService(%[2]s.NewRepository(%[7]s), events.NewPublisherFromEnvOrNoop())
+	if err := service.AutoMigrate(context.Background()); err != nil {
+		logrus.Fatalf("migrate: %%v", err)
+	}
+	%[2]s.SetRoutes(server.API().Group("/%[2]ss"), %[2]s.NewHandler(service))
+
+	if err := server.Run(); err != nil {
+		logrus.Fatalf("server: %%v", err)
 	}
 }
+`, module, domain, framework, dbImport, openBlock, readyArg, repoArg)
+}
 
-func kitHTTPServerFile(framework string) string {
+func kitHTTPServerFile(module, framework string) string {
 	switch framework {
 	case "fiber":
-		return kitFiberServer()
+		return kitFiberServer(module)
 	case "fiber-v2":
-		return kitFiberV2Server()
+		return kitFiberV2Server(module)
 	case "echo":
-		return kitEchoServer()
+		return kitEchoServer(module)
 	default:
-		return kitGinServer()
+		return kitGinServer(module)
 	}
 }
 
@@ -74,207 +104,24 @@ func kitRouterFile(framework, domain string) string {
 }
 
 // ---------------------------------------------------------------------------
-// main.go
-// ---------------------------------------------------------------------------
-
-func kitFiberMain(module, domain, database string) string {
-	return fmt.Sprintf(`package main
-
-import (
-	"context"
-
-	"github.com/gofiber/fiber/v3"
-	"github.com/sirupsen/logrus"
-	%[3]s
-
-	"%[1]s/config"
-	"%[1]s/internal/app/events"
-	"%[1]s/internal/%[2]s"
-	db "%[1]s/pkg/database/%[4]s"
-	httpserver "%[1]s/pkg/httpserver/fiber"
-	middleware "%[1]s/pkg/middleware/fiber"
-	"%[1]s/pkg/swagger"
-)
-
-func main() {
-	cfg := config.Load()
-
-	database, err := db.Open(%[6]s)
-	if err != nil {
-		logrus.Fatalf("connect database: %%v", err)
-	}
-
-	repo := %[2]s.NewRepository(database)
-	service := %[2]s.NewService(repo, events.NewPublisherFromEnvOrNoop())
-	if err := service.AutoMigrate(context.Background()); err != nil {
-		logrus.Fatalf("migrate: %%v", err)
-	}
-	handler := %[2]s.NewHandler(service)
-
-	server := httpserver.NewServer(cfg.Port)
-	server.App.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
-	server.App.Get("/health/live", func(c fiber.Ctx) error { return c.JSON(fiber.Map{"status": "ok"}) })
-	server.App.Get("/health/ready", func(c fiber.Ctx) error {
-		if err := pingDatabase(database); err != nil {
-			logrus.Warnf("readiness check failed: %%v", err)
-			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"status": "unavailable"})
-		}
-		return c.JSON(fiber.Map{"status": "ok"})
-	})
-
-	server.App.Get("/swagger", func(c fiber.Ctx) error { return c.Type("html").Send([]byte(swagger.Page)) })
-	server.App.Get("/swagger/doc.json", func(c fiber.Ctx) error { return c.Type("json").Send(swagger.Spec()) })
-
-	api := server.App.Group("/api")
-	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
-
-	if err := server.Run(); err != nil {
-		logrus.Fatalf("server: %%v", err)
-	}
-}
-
-%[5]s
-`, module, domain, dbDriverImport(database), databaseDir(database), pingDatabaseSource(database), dbOpenArgs(database))
-}
-
-func kitGinMain(module, domain, database string) string {
-	return fmt.Sprintf(`package main
-
-import (
-	"context"
-	"net/http"
-
-	"github.com/gin-gonic/gin"
-	"github.com/sirupsen/logrus"
-	%[3]s
-
-	"%[1]s/config"
-	"%[1]s/internal/app/events"
-	"%[1]s/internal/%[2]s"
-	db "%[1]s/pkg/database/%[4]s"
-	httpserver "%[1]s/pkg/httpserver/gin"
-	middleware "%[1]s/pkg/middleware/gin"
-	"%[1]s/pkg/swagger"
-)
-
-func main() {
-	cfg := config.Load()
-
-	database, err := db.Open(%[6]s)
-	if err != nil {
-		logrus.Fatalf("connect database: %%v", err)
-	}
-
-	repo := %[2]s.NewRepository(database)
-	service := %[2]s.NewService(repo, events.NewPublisherFromEnvOrNoop())
-	if err := service.AutoMigrate(context.Background()); err != nil {
-		logrus.Fatalf("migrate: %%v", err)
-	}
-	handler := %[2]s.NewHandler(service)
-
-	server := httpserver.NewServer(cfg.Port)
-	server.Router.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
-	server.Router.GET("/health/live", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
-	server.Router.GET("/health/ready", func(c *gin.Context) {
-		if err := pingDatabase(database); err != nil {
-			logrus.Warnf("readiness check failed: %%v", err)
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	server.Router.GET("/swagger", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swagger.Page)) })
-	server.Router.GET("/swagger/doc.json", func(c *gin.Context) { c.Data(http.StatusOK, "application/json", swagger.Spec()) })
-
-	api := server.Router.Group("/api")
-	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
-
-	if err := server.Run(); err != nil {
-		logrus.Fatalf("server: %%v", err)
-	}
-}
-
-%[5]s
-`, module, domain, dbDriverImport(database), databaseDir(database), pingDatabaseSource(database), dbOpenArgs(database))
-}
-
-func kitEchoMain(module, domain, database string) string {
-	return fmt.Sprintf(`package main
-
-import (
-	"context"
-	"net/http"
-
-	"github.com/labstack/echo/v4"
-	"github.com/sirupsen/logrus"
-	%[3]s
-
-	"%[1]s/config"
-	"%[1]s/internal/app/events"
-	"%[1]s/internal/%[2]s"
-	db "%[1]s/pkg/database/%[4]s"
-	httpserver "%[1]s/pkg/httpserver/echo"
-	middleware "%[1]s/pkg/middleware/echo"
-	"%[1]s/pkg/swagger"
-)
-
-func main() {
-	cfg := config.Load()
-
-	database, err := db.Open(%[6]s)
-	if err != nil {
-		logrus.Fatalf("connect database: %%v", err)
-	}
-
-	repo := %[2]s.NewRepository(database)
-	service := %[2]s.NewService(repo, events.NewPublisherFromEnvOrNoop())
-	if err := service.AutoMigrate(context.Background()); err != nil {
-		logrus.Fatalf("migrate: %%v", err)
-	}
-	handler := %[2]s.NewHandler(service)
-
-	server := httpserver.NewServer(cfg.Port)
-	server.Echo.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
-	server.Echo.GET("/health/live", func(c echo.Context) error { return c.JSON(http.StatusOK, map[string]string{"status": "ok"}) })
-	server.Echo.GET("/health/ready", func(c echo.Context) error {
-		if err := pingDatabase(database); err != nil {
-			logrus.Warnf("readiness check failed: %%v", err)
-			return c.JSON(http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
-		}
-		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
-	})
-
-	server.Echo.GET("/swagger", func(c echo.Context) error { return c.HTML(http.StatusOK, swagger.Page) })
-	server.Echo.GET("/swagger/doc.json", func(c echo.Context) error { return c.JSONBlob(http.StatusOK, swagger.Spec()) })
-
-	api := server.Echo.Group("/api")
-	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
-
-	if err := server.Run(); err != nil {
-		logrus.Fatalf("server: %%v", err)
-	}
-}
-
-%[5]s
-`, module, domain, dbDriverImport(database), databaseDir(database), pingDatabaseSource(database), dbOpenArgs(database))
-}
-
-// ---------------------------------------------------------------------------
 // pkg/httpserver
 // ---------------------------------------------------------------------------
 
-func kitFiberServer() string {
-	return `package httpserver
+func kitFiberServer(module string) string {
+	return fmt.Sprintf(`package httpserver
 
 import (
 	"context"
+	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/sirupsen/logrus"
+
+	middleware "%[1]s/pkg/middleware/fiber"
+	"%[1]s/pkg/swagger"
 )
 
 // Server wraps a Fiber application with graceful shutdown.
@@ -293,15 +140,44 @@ func NewServer(port string) *Server {
 	return &Server{App: app, Addr: ":" + port}
 }
 
+// UseDefaults installs the standard middleware stack.
+func (s *Server) UseDefaults() {
+	s.App.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
+}
+
+// RegisterHealth adds /health/live and /health/ready. When ready is non-nil it
+// gates readiness (e.g. a database ping); pass nil for an always-ready service.
+func (s *Server) RegisterHealth(ready func() error) {
+	s.App.Get("/health/live", func(c fiber.Ctx) error { return c.JSON(fiber.Map{"status": "ok"}) })
+	s.App.Get("/health/ready", func(c fiber.Ctx) error {
+		if ready != nil {
+			if err := ready(); err != nil {
+				logrus.Warnf("readiness check failed: %%v", err)
+				return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"status": "unavailable"})
+			}
+		}
+		return c.JSON(fiber.Map{"status": "ok"})
+	})
+}
+
+// RegisterSwagger serves the OpenAPI document and Swagger UI under /swagger.
+func (s *Server) RegisterSwagger() {
+	s.App.Get("/swagger", func(c fiber.Ctx) error { return c.Type("html").Send([]byte(swagger.Page)) })
+	s.App.Get("/swagger/doc.json", func(c fiber.Ctx) error { return c.Type("json").Send(swagger.Spec()) })
+}
+
+// API returns the /api route group that domains attach their routes to.
+func (s *Server) API() fiber.Router { return s.App.Group("/api") }
+
 // Run starts the server and blocks until SIGINT or SIGTERM, then shuts down.
 func (s *Server) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		logrus.Infof("http server listening on %s", s.Addr)
+		logrus.Infof("http server listening on %%s", s.Addr)
 		if err := s.App.Listen(s.Addr); err != nil {
-			logrus.Errorf("listen: %v", err)
+			logrus.Errorf("listen: %%v", err)
 		}
 	}()
 
@@ -311,11 +187,11 @@ func (s *Server) Run() error {
 	defer cancel()
 	return s.App.ShutdownWithContext(shutdownCtx)
 }
-`
+`, module)
 }
 
-func kitGinServer() string {
-	return `package httpserver
+func kitGinServer(module string) string {
+	return fmt.Sprintf(`package httpserver
 
 import (
 	"context"
@@ -326,6 +202,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
+
+	middleware "%[1]s/pkg/middleware/gin"
+	"%[1]s/pkg/swagger"
 )
 
 // Server wraps a Gin engine and http.Server with graceful shutdown.
@@ -347,15 +226,45 @@ func NewServer(port string) *Server {
 	}}
 }
 
+// UseDefaults installs the standard middleware stack.
+func (s *Server) UseDefaults() {
+	s.Router.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
+}
+
+// RegisterHealth adds /health/live and /health/ready. When ready is non-nil it
+// gates readiness (e.g. a database ping); pass nil for an always-ready service.
+func (s *Server) RegisterHealth(ready func() error) {
+	s.Router.GET("/health/live", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+	s.Router.GET("/health/ready", func(c *gin.Context) {
+		if ready != nil {
+			if err := ready(); err != nil {
+				logrus.Warnf("readiness check failed: %%v", err)
+				c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+				return
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+}
+
+// RegisterSwagger serves the OpenAPI document and Swagger UI under /swagger.
+func (s *Server) RegisterSwagger() {
+	s.Router.GET("/swagger", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swagger.Page)) })
+	s.Router.GET("/swagger/doc.json", func(c *gin.Context) { c.Data(http.StatusOK, "application/json", swagger.Spec()) })
+}
+
+// API returns the /api route group that domains attach their routes to.
+func (s *Server) API() *gin.RouterGroup { return s.Router.Group("/api") }
+
 // Run starts the server and blocks until SIGINT or SIGTERM, then shuts down.
 func (s *Server) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		logrus.Infof("http server listening on %s", s.server.Addr)
+		logrus.Infof("http server listening on %%s", s.server.Addr)
 		if err := s.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logrus.Errorf("listen: %v", err)
+			logrus.Errorf("listen: %%v", err)
 		}
 	}()
 
@@ -365,11 +274,11 @@ func (s *Server) Run() error {
 	defer cancel()
 	return s.server.Shutdown(shutdownCtx)
 }
-`
+`, module)
 }
 
-func kitEchoServer() string {
-	return `package httpserver
+func kitEchoServer(module string) string {
+	return fmt.Sprintf(`package httpserver
 
 import (
 	"context"
@@ -380,6 +289,9 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/sirupsen/logrus"
+
+	middleware "%[1]s/pkg/middleware/echo"
+	"%[1]s/pkg/swagger"
 )
 
 // Server wraps an Echo instance with graceful shutdown.
@@ -399,15 +311,44 @@ func NewServer(port string) *Server {
 	return &Server{Echo: e, Addr: ":" + port}
 }
 
+// UseDefaults installs the standard middleware stack.
+func (s *Server) UseDefaults() {
+	s.Echo.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
+}
+
+// RegisterHealth adds /health/live and /health/ready. When ready is non-nil it
+// gates readiness (e.g. a database ping); pass nil for an always-ready service.
+func (s *Server) RegisterHealth(ready func() error) {
+	s.Echo.GET("/health/live", func(c echo.Context) error { return c.JSON(http.StatusOK, map[string]string{"status": "ok"}) })
+	s.Echo.GET("/health/ready", func(c echo.Context) error {
+		if ready != nil {
+			if err := ready(); err != nil {
+				logrus.Warnf("readiness check failed: %%v", err)
+				return c.JSON(http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+			}
+		}
+		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+	})
+}
+
+// RegisterSwagger serves the OpenAPI document and Swagger UI under /swagger.
+func (s *Server) RegisterSwagger() {
+	s.Echo.GET("/swagger", func(c echo.Context) error { return c.HTML(http.StatusOK, swagger.Page) })
+	s.Echo.GET("/swagger/doc.json", func(c echo.Context) error { return c.JSONBlob(http.StatusOK, swagger.Spec()) })
+}
+
+// API returns the /api route group that domains attach their routes to.
+func (s *Server) API() *echo.Group { return s.Echo.Group("/api") }
+
 // Run starts the server and blocks until SIGINT or SIGTERM, then shuts down.
 func (s *Server) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		logrus.Infof("http server listening on %s", s.Addr)
+		logrus.Infof("http server listening on %%s", s.Addr)
 		if err := s.Echo.Start(s.Addr); err != nil && err != http.ErrServerClosed {
-			logrus.Errorf("listen: %v", err)
+			logrus.Errorf("listen: %%v", err)
 		}
 	}()
 
@@ -417,7 +358,7 @@ func (s *Server) Run() error {
 	defer cancel()
 	return s.Echo.Shutdown(shutdownCtx)
 }
-`
+`, module)
 }
 
 // ---------------------------------------------------------------------------
@@ -1238,77 +1179,21 @@ func SetRoutes(group *echo.Group, h Handler, middlewares ...echo.MiddlewareFunc)
 // Fiber v2 variants
 // ---------------------------------------------------------------------------
 
-func kitFiberV2Main(module, domain, database string) string {
-	return fmt.Sprintf(`package main
+func kitFiberV2Server(module string) string {
+	return fmt.Sprintf(`package httpserver
 
 import (
 	"context"
-
-	"github.com/gofiber/fiber/v2"
-	"github.com/sirupsen/logrus"
-	%[3]s
-
-	"%[1]s/config"
-	"%[1]s/internal/app/events"
-	"%[1]s/internal/%[2]s"
-	db "%[1]s/pkg/database/%[4]s"
-	httpserver "%[1]s/pkg/httpserver/fiber-v2"
-	middleware "%[1]s/pkg/middleware/fiber-v2"
-	"%[1]s/pkg/swagger"
-)
-
-func main() {
-	cfg := config.Load()
-
-	database, err := db.Open(%[6]s)
-	if err != nil {
-		logrus.Fatalf("connect database: %%v", err)
-	}
-
-	repo := %[2]s.NewRepository(database)
-	service := %[2]s.NewService(repo, events.NewPublisherFromEnvOrNoop())
-	if err := service.AutoMigrate(context.Background()); err != nil {
-		logrus.Fatalf("migrate: %%v", err)
-	}
-	handler := %[2]s.NewHandler(service)
-
-	server := httpserver.NewServer(cfg.Port)
-	server.App.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
-	server.App.Get("/health/live", func(c *fiber.Ctx) error { return c.JSON(fiber.Map{"status": "ok"}) })
-	server.App.Get("/health/ready", func(c *fiber.Ctx) error {
-		if err := pingDatabase(database); err != nil {
-			logrus.Warnf("readiness check failed: %%v", err)
-			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"status": "unavailable"})
-		}
-		return c.JSON(fiber.Map{"status": "ok"})
-	})
-
-	server.App.Get("/swagger", func(c *fiber.Ctx) error { return c.Type("html").Send([]byte(swagger.Page)) })
-	server.App.Get("/swagger/doc.json", func(c *fiber.Ctx) error { return c.Type("json").Send(swagger.Spec()) })
-
-	api := server.App.Group("/api")
-	%[2]s.SetRoutes(api.Group("/%[2]ss"), handler)
-
-	if err := server.Run(); err != nil {
-		logrus.Fatalf("server: %%v", err)
-	}
-}
-
-%[5]s
-`, module, domain, dbDriverImport(database), databaseDir(database), pingDatabaseSource(database), dbOpenArgs(database))
-}
-
-func kitFiberV2Server() string {
-	return `package httpserver
-
-import (
-	"context"
+	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/sirupsen/logrus"
+
+	middleware "%[1]s/pkg/middleware/fiber-v2"
+	"%[1]s/pkg/swagger"
 )
 
 // Server wraps a Fiber v2 application with graceful shutdown.
@@ -1327,15 +1212,44 @@ func NewServer(port string) *Server {
 	return &Server{App: app, Addr: ":" + port}
 }
 
+// UseDefaults installs the standard middleware stack.
+func (s *Server) UseDefaults() {
+	s.App.Use(middleware.Recover(), middleware.RequestID(), middleware.SecureHeaders(), middleware.CORS(), middleware.RequestLogger())
+}
+
+// RegisterHealth adds /health/live and /health/ready. When ready is non-nil it
+// gates readiness (e.g. a database ping); pass nil for an always-ready service.
+func (s *Server) RegisterHealth(ready func() error) {
+	s.App.Get("/health/live", func(c *fiber.Ctx) error { return c.JSON(fiber.Map{"status": "ok"}) })
+	s.App.Get("/health/ready", func(c *fiber.Ctx) error {
+		if ready != nil {
+			if err := ready(); err != nil {
+				logrus.Warnf("readiness check failed: %%v", err)
+				return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"status": "unavailable"})
+			}
+		}
+		return c.JSON(fiber.Map{"status": "ok"})
+	})
+}
+
+// RegisterSwagger serves the OpenAPI document and Swagger UI under /swagger.
+func (s *Server) RegisterSwagger() {
+	s.App.Get("/swagger", func(c *fiber.Ctx) error { return c.Type("html").Send([]byte(swagger.Page)) })
+	s.App.Get("/swagger/doc.json", func(c *fiber.Ctx) error { return c.Type("json").Send(swagger.Spec()) })
+}
+
+// API returns the /api route group that domains attach their routes to.
+func (s *Server) API() fiber.Router { return s.App.Group("/api") }
+
 // Run starts the server and blocks until SIGINT or SIGTERM, then shuts down.
 func (s *Server) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		logrus.Infof("http server listening on %s", s.Addr)
+		logrus.Infof("http server listening on %%s", s.Addr)
 		if err := s.App.Listen(s.Addr); err != nil {
-			logrus.Errorf("listen: %v", err)
+			logrus.Errorf("listen: %%v", err)
 		}
 	}()
 
@@ -1345,7 +1259,7 @@ func (s *Server) Run() error {
 	defer cancel()
 	return s.App.ShutdownWithContext(shutdownCtx)
 }
-`
+`, module)
 }
 
 func kitFiberV2Middleware() string {

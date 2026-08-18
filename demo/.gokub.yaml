@@ -1,0 +1,19 @@
+schema_version: 2
+generator_version: 0.1.0
+project:
+  name: demo
+  module: github.com/acme/demo
+  go_version: 1.26
+  template: gin-clean
+  style: monolith
+  framework: gin
+  architecture: clean
+  agents: none
+database: postgres
+messaging: none
+security: asvs-l2
+features:
+  - docker
+  - github-actions
+  - postgres
+recipes:

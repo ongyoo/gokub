@@ -1,0 +1,10 @@
+.git
+.github
+.idea
+.vscode
+.run
+.env*
+coverage.out
+dist
+tmp
+*.log

@@ -1,0 +1,39 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "GOKUB: Test",
+      "type": "shell",
+      "command": "go test ./...",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": "$go"
+    },
+    {
+      "label": "GOKUB: Build",
+      "type": "shell",
+      "command": "go build ./...",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$go"
+    },
+    {
+      "label": "GOKUB: Quality Gate",
+      "type": "shell",
+      "command": "gokub score --fail-under ${input:gokubScoreMin}",
+      "problemMatcher": []
+    },
+    {
+      "label": "GOKUB: Architecture Check",
+      "type": "shell",
+      "command": "gokub graph --check",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "gokubScoreMin",
+      "type": "promptString",
+      "description": "Minimum GOKUB project score",
+      "default": "80"
+    }
+  ]
+}

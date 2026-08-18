@@ -76,46 +76,12 @@ func databaseDir(database string) string {
 	}
 }
 
-// dbDriverImport is the driver import line used by the service main.
-func dbDriverImport(database string) string {
-	switch database {
-	case "mongodb":
-		return `"go.mongodb.org/mongo-driver/mongo"`
-	case "pgx":
-		return `"github.com/jackc/pgx/v5/pgxpool"`
-	default:
-		return `"gorm.io/gorm"`
-	}
-}
-
 // dbOpenArgs is the argument expression passed to db.Open in the service main.
 func dbOpenArgs(database string) string {
 	if database == "mongodb" {
 		return "cfg.DatabaseDSN(), cfg.DatabaseName()"
 	}
 	return "cfg.DatabaseDSN()"
-}
-
-// pingDatabaseSource is the readiness ping helper for the chosen database.
-func pingDatabaseSource(database string) string {
-	switch database {
-	case "mongodb":
-		return `func pingDatabase(database *mongo.Database) error {
-	return database.Client().Ping(context.Background(), nil)
-}`
-	case "pgx":
-		return `func pingDatabase(database *pgxpool.Pool) error {
-	return database.Ping(context.Background())
-}`
-	default:
-		return `func pingDatabase(database *gorm.DB) error {
-	sqlDB, err := database.DB()
-	if err != nil {
-		return err
-	}
-	return sqlDB.Ping()
-}`
-	}
 }
 
 // serviceName returns the cmd entrypoint directory for the project, matching the
@@ -194,7 +160,7 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"pkg/database/" + databaseDir(database) + "/" + databaseDir(database) + ".go": kitDatabaseFile(database),
 		"pkg/utils/utils.go":                               kitUtilsFile(),
 		"pkg/validator/validator.go":                       kitValidatorFile(),
-		"pkg/httpserver/" + m.Framework + "/http.go":       kitHTTPServerFile(m.Framework),
+		"pkg/httpserver/" + m.Framework + "/http.go":       kitHTTPServerFile(m.Module, m.Framework),
 		"pkg/middleware/" + m.Framework + "/middleware.go": kitMiddlewareFile(m.Framework),
 		"cmd/" + service + "/main.go":                      kitMainFile(m.Module, m.Framework, domain, database),
 		"tests/README.md":                                  "# Tests\n\nIntegration and acceptance tests live here. Unit tests sit next to the code they cover under `internal/`.\n",
@@ -1407,6 +1373,11 @@ func Open(uri, name string) (*mongo.Database, error) {
 	}
 	return client.Database(name), nil
 }
+
+// Ping verifies the database connection for readiness checks.
+func Ping(database *mongo.Database) error {
+	return database.Client().Ping(context.Background(), nil)
+}
 `
 	}
 	if database == "pgx" {
@@ -1422,6 +1393,11 @@ import (
 func Open(dsn string) (*pgxpool.Pool, error) {
 	return pgxpool.New(context.Background(), dsn)
 }
+
+// Ping verifies the database connection for readiness checks.
+func Ping(pool *pgxpool.Pool) error {
+	return pool.Ping(context.Background())
+}
 `
 	}
 	return `package postgresql
@@ -1434,6 +1410,15 @@ import (
 // Open connects to PostgreSQL using gorm.
 func Open(dsn string) (*gorm.DB, error) {
 	return gorm.Open(postgres.Open(dsn), &gorm.Config{})
+}
+
+// Ping verifies the database connection for readiness checks.
+func Ping(database *gorm.DB) error {
+	sqlDB, err := database.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.Ping()
 }
 `
 }
