@@ -105,9 +105,13 @@ A ready-to-run, git-ignored `.env` (with a unique encryption key) is already the
 ## 🧱 What every project ships
 
 - **Domain module** — `model`, `repository`, `service` (interface + mockgen), `handler`
-  (exported methods + swagger godoc), `router` (`SetRoutes` with group middleware)
+  (exported methods + swagger godoc), `router` (`SetRoutes` with group middleware), and
+  `wire.go` (a `Register` that mounts the module onto an API group in one call)
+- **Declarative main** — `server.UseDefaults()`, `RegisterHealth`, `RegisterSwagger`,
+  then `example.Register(server.API(), …)`; wiring lives in the domain, not `main`
 - **Server** — read/write/idle timeouts and signal-based graceful shutdown
-- **Middleware** — request-id, CORS, secure headers, panic recovery, structured logging (logrus)
+- **Middleware** — request-id, CORS, secure headers, panic recovery, structured logging (logrus);
+  global via `UseDefaults()`, route-scoped passed through `Register(api, …, mw...)`
 - **Config** — `envconfig` + `godotenv`; database settings split into `DB_*` pieces with a `DATABASE_URL` override
 - **Security** — `pkg/crypto` (AES-256-GCM) and an encrypted `Secret` gorm column
 - **Ops** — Dockerfile, docker-compose, GitHub Actions CI, `.golangci.yml`, and a Makefile with `make dev` / `up` / `down` / `logs` / `lint`

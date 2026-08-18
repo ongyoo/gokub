@@ -152,6 +152,7 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"internal/" + domain + "/handler.go":      kitHandlerFile(m.Module, m.Framework, domain, typeName, fields),
 		"internal/" + domain + "/handler_test.go": kitHandlerTestFile(m.Framework, domain, fields),
 		"internal/" + domain + "/router.go":       kitRouterFile(m.Framework, domain),
+		"internal/" + domain + "/wire.go":         kitWireFile(m.Module, m.Framework, domain, typeName, database),
 		"pkg/api/response.go":                     kitAPIResponseFile(),
 		"pkg/swagger/swagger.go":                  kitSwaggerFile(),
 		"docs/swagger.json":                       kitSwaggerSpec(m.Name),

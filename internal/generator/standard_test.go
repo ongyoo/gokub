@@ -31,6 +31,7 @@ func TestKitProjectGeneratesLayout(t *testing.T) {
 				"internal/example/service_test.go",
 				"internal/example/handler.go",
 				"internal/example/router.go",
+				"internal/example/wire.go",
 				"pkg/api/response.go",
 				"pkg/swagger/swagger.go",
 				"docs/swagger.json",

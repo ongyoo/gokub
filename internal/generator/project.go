@@ -160,19 +160,19 @@ func AddFeature(root, feature, name string) error {
 // repository constructor (in-memory NewRepository() when "none").
 func CRUDWiringSnippet(module, name, database string, auth bool) string {
 	pkg := featureName(name)
-	routeArgs := fmt.Sprintf("%s.NewHandler(%sSvc)", pkg, pkg)
-	if auth {
-		routeArgs += ", middleware.RequireAuth()"
-	}
-	repoCtor := pkg + ".NewRepository(database)"
+	dbArg := "database, "
 	if normalizeDatabase(database) == "none" {
-		repoCtor = pkg + ".NewRepository()"
+		dbArg = ""
+	}
+	mwArg := ""
+	if auth {
+		mwArg = ", middleware.RequireAuth()"
 	}
 	return fmt.Sprintf("import %q\n\n"+
-		"%sSvc := %s.NewService(%s, events.NewPublisherFromEnvOrNoop())\n"+
-		"_ = %sSvc.AutoMigrate(context.Background())\n"+
-		"%s.SetRoutes(api.Group(\"/%ss\"), %s)",
-		module+"/internal/"+pkg, pkg, pkg, repoCtor, pkg, pkg, pkg, routeArgs)
+		"if err := %s.Register(server.API(), %sevents.NewPublisherFromEnvOrNoop()%s); err != nil {\n"+
+		"\tlogrus.Fatalf(\"register %s: %%v\", err)\n"+
+		"}",
+		module+"/internal/"+pkg, pkg, dbArg, mwArg, pkg)
 }
 
 // AddCRUD generates a domain module for name. fieldsSpec is an optional
@@ -243,6 +243,7 @@ func addCRUDFields(root, name string, fields []Field, writeMigration, auth, seed
 		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName, fields),
 		filepath.Join(dir, "handler_test.go"): kitHandlerTestFile(framework, pkg, fields),
 		filepath.Join(dir, "router.go"):       kitRouterFile(framework, pkg),
+		filepath.Join(dir, "wire.go"):         kitWireFile(m.Module, framework, pkg, typeName, database),
 	}
 	if auth {
 		shared[filepath.Join(root, "pkg", "auth", "auth.go")] = kitAuthCoreFile()

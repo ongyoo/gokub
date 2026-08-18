@@ -8,19 +8,18 @@ import "fmt"
 // A database=none project drops the db.Open block and passes a nil readiness
 // probe with an argument-less in-memory repository.
 func kitMainFile(module, framework, domain, database string) string {
-	dbImport, openBlock, readyArg, repoArg := "", "", "nil", ""
+	dbImport, openBlock, readyArg := "", "", "nil"
+	registerArgs := "server.API(), events.NewPublisherFromEnvOrNoop()"
 	if database != "none" {
 		dbImport = fmt.Sprintf("\tdb \"%s/pkg/database/%s\"\n", module, databaseDir(database))
 		openBlock = fmt.Sprintf("\tdatabase, err := db.Open(%s)\n"+
 			"\tif err != nil {\n\t\tlogrus.Fatalf(\"connect database: %%v\", err)\n\t}\n\n", dbOpenArgs(database))
 		readyArg = "func() error { return db.Ping(database) }"
-		repoArg = "database"
+		registerArgs = "server.API(), database, events.NewPublisherFromEnvOrNoop()"
 	}
 	return fmt.Sprintf(`package main
 
 import (
-	"context"
-
 	"github.com/sirupsen/logrus"
 
 	"%[1]s/config"
@@ -37,17 +36,15 @@ func main() {
 	server.RegisterHealth(%[6]s)
 	server.RegisterSwagger()
 
-	service := %[2]s.NewService(%[2]s.NewRepository(%[7]s), events.NewPublisherFromEnvOrNoop())
-	if err := service.AutoMigrate(context.Background()); err != nil {
-		logrus.Fatalf("migrate: %%v", err)
+	if err := %[2]s.Register(%[7]s); err != nil {
+		logrus.Fatalf("register %[2]s: %%v", err)
 	}
-	%[2]s.SetRoutes(server.API().Group("/%[2]ss"), %[2]s.NewHandler(service))
 
 	if err := server.Run(); err != nil {
 		logrus.Fatalf("server: %%v", err)
 	}
 }
-`, module, domain, framework, dbImport, openBlock, readyArg, repoArg)
+`, module, domain, framework, dbImport, openBlock, readyArg, registerArgs)
 }
 
 func kitHTTPServerFile(module, framework string) string {
