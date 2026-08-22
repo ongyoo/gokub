@@ -55,26 +55,64 @@ func dbTypeInfo(database string) (paramType, importLine string) {
 	}
 }
 
+// kitDepsFile returns internal/app/deps.go: the shared dependency bundle passed
+// to every module's Register. It holds the database handle (omitted for a
+// database-less project) and one event publisher reused across modules.
+func kitDepsFile(module, database string) string {
+	dbType, dbImport := dbTypeInfo(database)
+	if dbType == "" {
+		return fmt.Sprintf(`package app
+
+import "%[1]s/internal/app/events"
+
+// Deps carries the shared dependencies every module needs.
+type Deps struct {
+	Publisher events.Publisher
+}
+
+// NewDeps builds the shared dependencies, creating a single event publisher
+// reused by every module.
+func NewDeps() Deps {
+	return Deps{Publisher: events.NewPublisherFromEnvOrNoop()}
+}
+`, module)
+	}
+	return fmt.Sprintf(`package app
+
+import (
+	%[2]s
+
+	"%[1]s/internal/app/events"
+)
+
+// Deps carries the shared dependencies every module needs.
+type Deps struct {
+	DB        %[3]s
+	Publisher events.Publisher
+}
+
+// NewDeps builds the shared dependencies, creating a single event publisher
+// reused by every module.
+func NewDeps(db %[3]s) Deps {
+	return Deps{DB: db, Publisher: events.NewPublisherFromEnvOrNoop()}
+}
+`, module, dbImport, dbType)
+}
+
 // kitWireFile returns wire.go: a Register that builds the module's repository,
-// service, and routes and mounts them under an API group. main stays a
-// one-liner per domain and route middleware is passed through as mw.
+// service, and routes and mounts them under an API group using the shared app
+// dependencies. main stays a one-liner per domain and route middleware is
+// passed through as mw.
 func kitWireFile(module, framework, domain, typeName, database string) string {
 	groupType := apiGroupType(framework)
 	mwType := middlewareType(framework)
-	dbType, dbImport := dbTypeInfo(database)
 
-	imports := "\t\"context\"\n\n\t\"" + frameworkImportPath(framework) + "\"\n"
-	if dbImport != "" {
-		imports += "\t" + dbImport + "\n"
+	repoArg := "deps.DB"
+	if database == "none" {
+		repoArg = ""
 	}
-	imports += "\n\t\"" + module + "/internal/app/events\"\n"
 
-	dbParam := ""
-	repoArg := ""
-	if dbType != "" {
-		dbParam = "database " + dbType + ", "
-		repoArg = "database"
-	}
+	imports := "\t\"context\"\n\n\t\"" + frameworkImportPath(framework) + "\"\n\n\t\"" + module + "/internal/app\"\n"
 
 	return fmt.Sprintf(`package %[1]s
 
@@ -82,15 +120,15 @@ import (
 %[2]s)
 
 // Register builds the %[3]s module — repository, service, and routes — and
-// mounts it under the given API group. Pass any route-scoped middleware (for
-// example RequireAuth) as mw.
-func Register(api %[4]s, %[5]spublisher events.Publisher, mw ...%[6]s) error {
-	service := NewService(NewRepository(%[7]s), publisher)
+// mounts it under the given API group using the shared app dependencies. Pass
+// any route-scoped middleware (for example RequireAuth) as mw.
+func Register(api %[4]s, deps app.Deps, mw ...%[5]s) error {
+	service := NewService(NewRepository(%[6]s), deps.Publisher)
 	if err := service.AutoMigrate(context.Background()); err != nil {
 		return err
 	}
 	SetRoutes(api.Group("/%[1]ss"), NewHandler(service), mw...)
 	return nil
 }
-`, domain, imports, typeName, groupType, dbParam, mwType, repoArg)
+`, domain, imports, typeName, groupType, mwType, repoArg)
 }

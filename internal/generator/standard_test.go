@@ -24,6 +24,7 @@ func TestKitProjectGeneratesLayout(t *testing.T) {
 				"cmd/svc-service/main.go",
 				"config/config.go",
 				"internal/app/app.go",
+				"internal/app/deps.go",
 				"internal/app/events/publisher.go",
 				"internal/example/model.go",
 				"internal/example/repository.go",

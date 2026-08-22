@@ -143,6 +143,7 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"go.mod":                                  moduleFile(m.Module, m.GoVersion),
 		"config/config.go":                        kitConfigFile(database),
 		"internal/app/app.go":                     kitAppFile(service),
+		"internal/app/deps.go":                    kitDepsFile(m.Module, database),
 		"internal/app/events/publisher.go":        kitEventsPublisherFile(),
 		"internal/app/events/contracts.go":        kitEventsContractsFile(),
 		"internal/" + domain + "/model.go":        kitModelFile(domain, typeName, database, fields),

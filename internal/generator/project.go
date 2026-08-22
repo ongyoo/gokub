@@ -160,19 +160,15 @@ func AddFeature(root, feature, name string) error {
 // repository constructor (in-memory NewRepository() when "none").
 func CRUDWiringSnippet(module, name, database string, auth bool) string {
 	pkg := featureName(name)
-	dbArg := "database, "
-	if normalizeDatabase(database) == "none" {
-		dbArg = ""
-	}
 	mwArg := ""
 	if auth {
 		mwArg = ", middleware.RequireAuth()"
 	}
 	return fmt.Sprintf("import %q\n\n"+
-		"if err := %s.Register(server.API(), %sevents.NewPublisherFromEnvOrNoop()%s); err != nil {\n"+
+		"if err := %s.Register(server.API(), deps%s); err != nil {\n"+
 		"\tlogrus.Fatalf(\"register %s: %%v\", err)\n"+
 		"}",
-		module+"/internal/"+pkg, pkg, dbArg, mwArg, pkg)
+		module+"/internal/"+pkg, pkg, mwArg, pkg)
 }
 
 // AddCRUD generates a domain module for name. fieldsSpec is an optional
@@ -232,6 +228,7 @@ func addCRUDFields(root, name string, fields []Field, writeMigration, auth, seed
 		filepath.Join(root, "pkg", "validator", "validator.go"):          kitValidatorFile(),
 		filepath.Join(root, "internal", "app", "events", "publisher.go"): kitEventsPublisherFile(),
 		filepath.Join(root, "internal", "app", "events", "contracts.go"): kitEventsContractsFile(),
+		filepath.Join(root, "internal", "app", "deps.go"):                kitDepsFile(m.Module, database),
 	}
 
 	dir := filepath.Join(root, "internal", pkg)

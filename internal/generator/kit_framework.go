@@ -9,13 +9,13 @@ import "fmt"
 // probe with an argument-less in-memory repository.
 func kitMainFile(module, framework, domain, database string) string {
 	dbImport, openBlock, readyArg := "", "", "nil"
-	registerArgs := "server.API(), events.NewPublisherFromEnvOrNoop()"
+	depsCtor := "app.NewDeps()"
 	if database != "none" {
 		dbImport = fmt.Sprintf("\tdb \"%s/pkg/database/%s\"\n", module, databaseDir(database))
 		openBlock = fmt.Sprintf("\tdatabase, err := db.Open(%s)\n"+
 			"\tif err != nil {\n\t\tlogrus.Fatalf(\"connect database: %%v\", err)\n\t}\n\n", dbOpenArgs(database))
 		readyArg = "func() error { return db.Ping(database) }"
-		registerArgs = "server.API(), database, events.NewPublisherFromEnvOrNoop()"
+		depsCtor = "app.NewDeps(database)"
 	}
 	return fmt.Sprintf(`package main
 
@@ -23,7 +23,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"%[1]s/config"
-	"%[1]s/internal/app/events"
+	"%[1]s/internal/app"
 	"%[1]s/internal/%[2]s"
 %[4]s	httpserver "%[1]s/pkg/httpserver/%[3]s"
 )
@@ -36,7 +36,8 @@ func main() {
 	server.RegisterHealth(%[6]s)
 	server.RegisterSwagger()
 
-	if err := %[2]s.Register(%[7]s); err != nil {
+	deps := %[7]s
+	if err := %[2]s.Register(server.API(), deps); err != nil {
 		logrus.Fatalf("register %[2]s: %%v", err)
 	}
 
@@ -44,7 +45,7 @@ func main() {
 		logrus.Fatalf("server: %%v", err)
 	}
 }
-`, module, domain, framework, dbImport, openBlock, readyArg, registerArgs)
+`, module, domain, framework, dbImport, openBlock, readyArg, depsCtor)
 }
 
 func kitHTTPServerFile(module, framework string) string {

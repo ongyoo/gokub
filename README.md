@@ -109,7 +109,9 @@ A ready-to-run, git-ignored `.env` (with a unique encryption key) is already the
   (exported methods + swagger godoc), `router` (`SetRoutes` with group middleware), and
   `wire.go` (a `Register` that mounts the module onto an API group in one call)
 - **Declarative main** — `server.UseDefaults()`, `RegisterHealth`, `RegisterSwagger`,
-  then `example.Register(server.API(), …)`; wiring lives in the domain, not `main`
+  then `deps := app.NewDeps(database)` and `example.Register(server.API(), deps)` per
+  domain (one shared `app.Deps` bundles the DB and a single event publisher);
+  wiring lives in the domain, not `main`
 - **Server** — read/write/idle timeouts and signal-based graceful shutdown
 - **Middleware** — request-id, CORS, secure headers, panic recovery, structured logging (logrus);
   global via `UseDefaults()`, route-scoped passed through `Register(api, …, mw...)`
