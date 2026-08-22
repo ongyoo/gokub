@@ -73,8 +73,11 @@ func kitMiddlewareFile(framework string) string {
 	}
 }
 
-func kitHandlerFile(module, framework, domain, typeName string, fields []Field) string {
+func kitHandlerFile(module, framework, domain, typeName, style string, fields []Field) string {
 	assign := fieldAssignments(fields)
+	if style == "result" {
+		return kitResultHandler(module, framework, domain, typeName, assign)
+	}
 	switch framework {
 	case "fiber":
 		return kitFiberHandler(module, domain, typeName, assign)

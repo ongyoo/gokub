@@ -149,7 +149,7 @@ func newKitProject(root string, m manifest.Manifest) error {
 		"internal/" + domain + "/repository.go":   kitRepositoryFile(domain, typeName, database, fields),
 		"internal/" + domain + "/service.go":      kitServiceFile(m.Module, domain, typeName),
 		"internal/" + domain + "/service_test.go": kitServiceTestFile(domain, typeName),
-		"internal/" + domain + "/handler.go":      kitHandlerFile(m.Module, m.Framework, domain, typeName, fields),
+		"internal/" + domain + "/handler.go":      kitHandlerFile(m.Module, m.Framework, domain, typeName, m.HandlerStyle, fields),
 		"internal/" + domain + "/handler_test.go": kitHandlerTestFile(m.Framework, domain, fields),
 		"internal/" + domain + "/router.go":       kitRouterFile(m.Framework, domain),
 		"internal/" + domain + "/wire.go":         kitWireFile(m.Module, m.Framework, domain, typeName, database),
@@ -185,6 +185,9 @@ func newKitProject(root string, m manifest.Manifest) error {
 	if !hasDB {
 		delete(files, "pkg/database/"+databaseDir(database)+"/"+databaseDir(database)+".go")
 		delete(files, "docker-compose.yml")
+	}
+	if m.HandlerStyle == "result" {
+		files["pkg/result/result.go"] = kitResultFile()
 	}
 	for name, content := range files {
 		if err := writeNew(filepath.Join(target, name), content); err != nil {

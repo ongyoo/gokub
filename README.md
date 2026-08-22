@@ -42,6 +42,7 @@ pkg/                  api · crypto · database (gorm/mongo) · error · httpser
 | 🧬 **Adopt existing tables** | `gokub add crud --from-sql schema.sql` derives a full domain from a `CREATE TABLE` |
 | 🔧 **Config in pieces** | `DB_HOST` · `DB_PORT` · `DB_USER` · `DB_PASSWORD` · `DB_NAME` … assembled into a DSN, or override with `DATABASE_URL` |
 | ✅ **Validated requests** | `go-playground/validator` tags, rejected with 400 before your service runs; internal errors never leak to clients |
+| 🛤️ **Handler style** | Default explicit Go, or `--handler-style result` for a railway/Result (`FlatMap` + `respond`) handler with centralized error mapping |
 | 📖 **Swagger UI** | Served at `/swagger` out of the box; `make docs` regenerates the spec from annotations |
 | 🔑 **Route auth** | `--auth` guards a domain with a JWT bearer `RequireAuth` middleware |
 | 🌱 **Seed data** | `--seed` generates a deterministic sample-data seeder and a `cmd/seed-<name>` runner |

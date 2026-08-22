@@ -715,6 +715,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	fs.SetOutput(io.Discard)
 	template := fs.String("template", "gin-clean", "project template")
 	style := fs.String("style", "monolith", "project style")
+	handlerStyle := fs.String("handler-style", "explicit", "handler style: explicit|result")
 	framework := fs.String("framework", "gin", "web framework")
 	database := fs.String("database", "postgres", "database")
 	architecture := fs.String("architecture", "clean", "architecture")
@@ -792,6 +793,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	m.GoVersion = *goVersion
 	m.Template = *template
 	m.Style = *style
+	m.HandlerStyle = *handlerStyle
 	m.Framework = *framework
 	m.Database = *database
 	m.Architecture = *architecture

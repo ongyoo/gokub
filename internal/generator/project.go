@@ -240,7 +240,7 @@ func addCRUDFields(root, name string, fields []Field, writeMigration, auth, seed
 		filepath.Join(dir, "repository.go"):   kitRepositoryFile(pkg, typeName, database, fields),
 		filepath.Join(dir, "service.go"):      kitServiceFile(m.Module, pkg, typeName),
 		filepath.Join(dir, "service_test.go"): kitServiceTestFile(pkg, typeName),
-		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName, fields),
+		filepath.Join(dir, "handler.go"):      kitHandlerFile(m.Module, framework, pkg, typeName, m.HandlerStyle, fields),
 		filepath.Join(dir, "handler_test.go"): kitHandlerTestFile(framework, pkg, fields),
 		filepath.Join(dir, "router.go"):       kitRouterFile(framework, pkg),
 		filepath.Join(dir, "wire.go"):         kitWireFile(m.Module, framework, pkg, typeName, database),
@@ -248,6 +248,9 @@ func addCRUDFields(root, name string, fields []Field, writeMigration, auth, seed
 	if auth {
 		shared[filepath.Join(root, "pkg", "auth", "auth.go")] = kitAuthCoreFile()
 		shared[filepath.Join(root, "pkg", "middleware", framework, "auth.go")] = kitAuthMiddlewareFile(m.Module, framework)
+	}
+	if m.HandlerStyle == "result" {
+		shared[filepath.Join(root, "pkg", "result", "result.go")] = kitResultFile()
 	}
 	if seed {
 		if database == "postgres" || database == "pgx" || database == "mongodb" {

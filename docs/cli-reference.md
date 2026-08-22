@@ -45,6 +45,7 @@ gokub init
 gokub init ./existing-api --provider all
 gokub new
 gokub new example-api --module github.com/example/example-api --go-version 1.26
+gokub new api --framework fiber-v2 --database pgx --handler-style result
 gokub status
 gokub status --json
 gokub doctor
@@ -53,6 +54,14 @@ gokub score
 gokub graph
 gokub upgrade --check
 ```
+
+`new` accepts `--handler-style explicit` (default) or `--handler-style result`.
+The result style generates a `pkg/result` (a small `Result`/Either type) and
+handlers written in railway style — `result.FlatMap(parseBody(c), …)` composed
+into a single `respond`, with all errors funneled through one mapper
+(`HTTPError`/`BadRequest` → 400, the not-found sentinel → 404, everything else a
+generic 500). The choice is recorded as `handler_style` in `.gokub.yaml`, so
+`gokub add crud` generates matching handlers. It applies to any framework.
 
 `init` adopts an existing Go module without changing application source. It reads
 `go.mod`, detects supported frameworks, databases, messaging libraries, project

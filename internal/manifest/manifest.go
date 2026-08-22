@@ -28,6 +28,7 @@ type Manifest struct {
 	GoVersion        string
 	Template         string
 	Style            string
+	HandlerStyle     string
 	Framework        string
 	Database         string
 	Architecture     string
@@ -48,6 +49,7 @@ func New(name, module string) Manifest {
 		GoVersion:     goversion.Recommended,
 		Template:      "gin-clean",
 		Style:         "monolith",
+		HandlerStyle:  "explicit",
 		Framework:     "gin",
 		Database:      "postgres",
 		Architecture:  "clean",
@@ -85,6 +87,9 @@ func Validate(m Manifest) error {
 		if value == "" || strings.ContainsAny(value, "\r\n:") {
 			return fmt.Errorf("invalid %s %q", field, value)
 		}
+	}
+	if m.HandlerStyle != "" && m.HandlerStyle != "explicit" && m.HandlerStyle != "result" {
+		return fmt.Errorf("handler_style %q must be explicit or result", m.HandlerStyle)
 	}
 	return nil
 }
@@ -142,6 +147,8 @@ func Read(path string) (Manifest, error) {
 			m.Template = value
 		case "style":
 			m.Style = value
+		case "handler_style":
+			m.HandlerStyle = value
 		case "framework":
 			m.Framework = value
 		case "database":
@@ -156,6 +163,9 @@ func Read(path string) (Manifest, error) {
 	}
 	if m.Style == "" {
 		m.Style = "monolith"
+	}
+	if m.HandlerStyle == "" {
+		m.HandlerStyle = "explicit"
 	}
 	if m.Agents == "" {
 		m.Agents = "all"
@@ -184,6 +194,9 @@ func Write(path string, m Manifest) error {
 	}
 	fmt.Fprintf(content, "  template: %s\n", m.Template)
 	fmt.Fprintf(content, "  style: %s\n", m.Style)
+	if m.HandlerStyle != "" && m.HandlerStyle != "explicit" {
+		fmt.Fprintf(content, "  handler_style: %s\n", m.HandlerStyle)
+	}
 	fmt.Fprintf(content, "  framework: %s\n", m.Framework)
 	fmt.Fprintf(content, "  architecture: %s\n", m.Architecture)
 	if m.Agents != "" {
