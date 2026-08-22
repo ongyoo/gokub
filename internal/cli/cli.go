@@ -633,10 +633,36 @@ func runPlugin(args []string, in io.Reader, out, errOut io.Writer) error {
 }
 
 func runMCP(args []string, in io.Reader, out io.Writer) error {
-	if len(args) != 1 || args[0] != "serve" {
-		return fmt.Errorf("usage: gokub mcp serve")
+	if len(args) == 1 && args[0] == "serve" {
+		return mcpserver.Serve(".", in, out)
 	}
-	return mcpserver.Serve(".", in, out)
+	if len(args) >= 1 && args[0] == "install" {
+		return runMCPInstall(args[1:], out)
+	}
+	return fmt.Errorf("usage: gokub mcp serve | gokub mcp install [--client claude-desktop|claude-code|codex|cursor]")
+}
+
+func runMCPInstall(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("mcp install", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	client := fs.String("client", "", "AI client: claude-desktop|claude-code|codex|cursor")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	command := gokubExecutable()
+	if *client == "" {
+		printMCPInstructions(out, command)
+		return nil
+	}
+	path, err := installMCPClient(*client, command)
+	if err != nil {
+		return err
+	}
+	success(out, "linked GOKUB MCP to %s", *client)
+	p := newPalette()
+	fmt.Fprintf(out, "  %s %s\n", p.dim("config:"), p.silver(path))
+	fmt.Fprintf(out, "  %s\n", p.dim("restart the client to load the gokub tools"))
+	return nil
 }
 
 func runAgent(args []string, out io.Writer) error {
@@ -2170,6 +2196,8 @@ func help(args []string, out io.Writer) {
 		commandLine(out, "--force", "replace existing skill and instruction files")
 	case "mcp":
 		commandLine(out, "gokub mcp serve", "start the GOKUB MCP server over stdio")
+		commandLine(out, "gokub mcp install", "print setup for each AI client")
+		commandLine(out, "gokub mcp install --client cursor", "auto-link into Claude Desktop/Code, Codex, or Cursor")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, p.silver("Generated agent configuration"))
 		commandLine(out, ".codex/config.toml", "Codex project MCP configuration")

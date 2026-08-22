@@ -155,6 +155,14 @@ Every project can carry shared context for humans and coding agents:
 - `.codex/config.toml` and `.mcp.json`; `gokub mcp serve` exposes typed tools
 - Machine-readable `status`, `doctor`, `score`, and `graph --format json`
 
+Link the MCP server to your AI client in one command (idempotent, merges into
+existing config):
+
+```bash
+gokub mcp install                          # print setup for every client
+gokub mcp install --client claude-desktop  # or claude-code | codex | cursor
+```
+
 ```bash
 cd your-existing-go-project
 gokub init                 # detects go.mod and installs all agent skills safely
