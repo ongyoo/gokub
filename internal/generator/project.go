@@ -140,7 +140,10 @@ func AddFeature(root, feature, name string) error {
 	case "kafka", "rabbitmq", "nats":
 		return wireMessaging(root, feature)
 	case "auth", "redis", "postgres", "mongodb", "grpc", "cron", "email", "websocket", "otel", "outbox":
-		return writeNew(filepath.Join(root, "internal", feature, feature+".go"), featureScaffold(feature))
+		if err := writeNew(filepath.Join(root, "internal", feature, feature+".go"), featureScaffold(feature)); err != nil {
+			return err
+		}
+		return appendFeatureEnv(root, feature)
 	case "docker":
 		return writeNew(filepath.Join(root, "deployments", "docker.md"), "# Docker\n\nDocker support is enabled for this project.\n")
 	case "github-actions":

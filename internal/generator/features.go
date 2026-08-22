@@ -1,5 +1,58 @@
 package generator
 
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// featureEnvVars returns the environment variables a feature needs, as
+// KEY=default lines, so adding the feature also wires its configuration.
+func featureEnvVars(feature string) []string {
+	switch feature {
+	case "redis":
+		return []string{"REDIS_ADDR=localhost:6379"}
+	case "auth":
+		return []string{"AUTH_JWT_SECRET=change-me-to-a-secret-at-least-32-bytes"}
+	case "email":
+		return []string{"SMTP_ADDR=localhost:1025", "SMTP_USER=", "SMTP_PASSWORD=", "EMAIL_FROM=no-reply@example.com"}
+	default:
+		return nil
+	}
+}
+
+// appendFeatureEnv appends a feature's env vars to .env and .env.example when
+// those files exist, skipping keys already present. It is idempotent.
+func appendFeatureEnv(root, feature string) error {
+	lines := featureEnvVars(feature)
+	if len(lines) == 0 {
+		return nil
+	}
+	for _, name := range []string{".env", ".env.example"} {
+		path := filepath.Join(root, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue // no env file (e.g. an adopted project) — nothing to wire
+		}
+		existing := string(data)
+		var add []string
+		for _, line := range lines {
+			key := line[:strings.IndexByte(line, '=')+1]
+			if !strings.Contains(existing, key) {
+				add = append(add, line)
+			}
+		}
+		if len(add) == 0 {
+			continue
+		}
+		block := "\n# " + feature + "\n" + strings.Join(add, "\n") + "\n"
+		if err := os.WriteFile(path, append(data, block...), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // featureScaffold returns a starter implementation for a capability feature.
 // Every scaffold ships working code plus a guideline comment describing what to
 // configure and implement next, so no generated file is left empty.

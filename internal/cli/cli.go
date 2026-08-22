@@ -721,6 +721,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	architecture := fs.String("architecture", "clean", "architecture")
 	messaging := fs.String("messaging", "none", "messaging provider")
 	agents := fs.String("agents", "all", "AI coding assistants: all|codex|claude|copilot|gemini|none")
+	features := fs.String("features", "", "comma-separated add-ons: redis,auth,email,otel,cron,websocket,grpc,outbox")
 	recipe := fs.String("recipe", "", "recipe to apply")
 	module := fs.String("module", "", "Go module path")
 	goVersion := fs.String("go-version", goversion.Recommended, "Go language version (major.minor)")
@@ -773,6 +774,9 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	if wizard && !setFlags["messaging"] {
 		*messaging = prompts.choice("Messaging", []string{"none", "kafka", "rabbitmq", "nats"}, *messaging)
 	}
+	if wizard && !setFlags["features"] {
+		*features = prompts.ask("Add-ons (comma-separated: redis,auth,email,otel,cron,websocket,grpc,outbox — or none)", "none")
+	}
 	if wizard && !setFlags["agents"] {
 		*agents = prompts.choice("Vibe coding assistants", []string{"all", "codex", "claude", "copilot", "gemini", "none"}, *agents)
 	}
@@ -812,6 +816,12 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	if m.Messaging != "none" {
 		manifest.AddFeature(&m, m.Messaging)
 	}
+	for _, feature := range parseFeatureList(*features) {
+		if !catalog.HasFeature(feature) {
+			return fmt.Errorf("unknown add-on %q", feature)
+		}
+		manifest.AddFeature(&m, feature)
+	}
 	if wizard {
 		renderProjectSummary(out, m, *recipe)
 	}
@@ -837,6 +847,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	addedFeature := false
 	for _, feature := range m.Features {
 		// The kit generator already provides database, HTTP, messaging, and CI
 		// wiring, so skip standalone infrastructure scaffolds during creation.
@@ -845,6 +856,14 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 		}
 		if err := generator.AddFeature(name, feature, ""); err != nil {
 			return err
+		}
+		addedFeature = true
+	}
+	// Feature scaffolds pull in new dependencies (go-redis, jwt, …) after the
+	// initial tidy, so resolve them once more.
+	if addedFeature {
+		if err := generator.TidyModule(name); err != nil {
+			return fmt.Errorf("resolve dependencies: %w", err)
 		}
 	}
 	success(out, "created %s", name)
@@ -863,10 +882,30 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	return nil
 }
 
+// standardTemplateFeature reports whether the kit generator already wires the
+// feature (database, messaging, CI), so it must not be scaffolded again as a
+// standalone package at creation. Standalone add-ons (redis, auth, otel, …) are
+// generated from the selected feature list.
+// parseFeatureList splits a comma-separated add-on list, ignoring blanks and
+// "none".
+func parseFeatureList(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.EqualFold(s, "none") {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if p := strings.TrimSpace(part); p != "" && !strings.EqualFold(p, "none") {
+			out = append(out, strings.ToLower(p))
+		}
+	}
+	return out
+}
+
 func standardTemplateFeature(feature string) bool {
 	return contains([]string{
-		"auth", "redis", "postgres", "pgx", "mongodb", "kafka", "rabbitmq", "nats",
-		"otel", "docker", "github-actions",
+		"postgres", "pgx", "mongodb", "kafka", "rabbitmq", "nats",
+		"docker", "github-actions",
 	}, feature)
 }
 

@@ -46,6 +46,7 @@ gokub init ./existing-api --provider all
 gokub new
 gokub new example-api --module github.com/example/example-api --go-version 1.26
 gokub new api --framework fiber-v2 --database pgx --handler-style result
+gokub new api --features redis,auth,email   # scaffold add-ons + their env vars
 gokub status
 gokub status --json
 gokub doctor
