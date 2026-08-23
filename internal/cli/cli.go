@@ -1018,9 +1018,14 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	success(out, "added %s", record)
 	if feature == "crud" && name != "" {
 		p := newPalette()
-		fmt.Fprintf(out, "  %s\n", p.dim("wire it into your server setup:"))
-		for _, line := range strings.Split(generator.CRUDWiringSnippet(m.Module, name, m.Database, *authFlag), "\n") {
-			fmt.Fprintf(out, "    %s\n", p.silver(line))
+		wired, werr := generator.AutoWireDomain(".", name, *authFlag)
+		if werr == nil && wired != "" {
+			fmt.Fprintf(out, "  %s %s\n", p.dim("wired into"), p.silver(wired))
+		} else {
+			fmt.Fprintf(out, "  %s\n", p.dim("wire it into your server setup:"))
+			for _, line := range strings.Split(generator.CRUDWiringSnippet(m.Module, name, m.Database, *authFlag), "\n") {
+				fmt.Fprintf(out, "    %s\n", p.silver(line))
+			}
 		}
 		if *seedFlag {
 			fmt.Fprintf(out, "  %s\n", p.dim("seed sample data:"))

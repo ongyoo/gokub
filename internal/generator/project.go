@@ -185,6 +185,56 @@ func AddFeature(root, feature, name string) error {
 	}
 }
 
+// AutoWireDomain inserts a domain's Register call (and its import) into the
+// service main.go at the `// gokub:register` marker, so `gokub add crud` needs
+// no manual paste. It returns the main.go path when it wired the domain, or an
+// empty string when no marked main was found (the caller then prints the
+// snippet). It is idempotent.
+func AutoWireDomain(root, name string, auth bool) (string, error) {
+	m, err := manifest.Read(filepath.Join(root, manifest.FileName))
+	if err != nil {
+		return "", err
+	}
+	pkg := featureName(name)
+	mains, _ := filepath.Glob(filepath.Join(root, "cmd", "*", "main.go"))
+	for _, path := range mains {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		content := string(data)
+		if !strings.Contains(content, "// gokub:register") {
+			continue
+		}
+		if strings.Contains(content, pkg+".Register(") {
+			return path, nil // already wired
+		}
+		call := pkg + ".Register(server.API(), deps"
+		if auth {
+			call += ", middleware.RequireAuth()"
+		}
+		call += ")"
+		block := fmt.Sprintf("if err := %s; err != nil {\n\t\tlogrus.Fatalf(\"register %s: %%v\", err)\n\t}\n\t// gokub:register", call, pkg)
+		content = strings.Replace(content, "// gokub:register", block, 1)
+
+		imports := "\t\"" + m.Module + "/internal/" + pkg + "\"\n"
+		if auth && !strings.Contains(content, "/pkg/middleware/"+m.Framework+"\"") {
+			imports += "\tmiddleware \"" + m.Module + "/pkg/middleware/" + m.Framework + "\"\n"
+		}
+		content = strings.Replace(content, "import (\n", "import (\n"+imports, 1)
+
+		formatted, err := format.Source([]byte(content))
+		if err != nil {
+			return "", fmt.Errorf("wire %s: %w", filepath.Base(path), err)
+		}
+		if err := os.WriteFile(path, formatted, 0o644); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
+	return "", nil
+}
+
 // CRUDWiringSnippet returns Go the user pastes into their server setup to wire a
 // generated domain (import, service, migration, routes). When auth is true the
 // routes are guarded with the RequireAuth middleware. database selects the

@@ -298,8 +298,11 @@ func callTool(root string, call toolCall) (string, error) {
 		pkg := generator.FeatureName(name)
 		files := "model.go, repository.go, service.go, service_test.go, handler.go, handler_test.go, router.go, wire.go"
 		notes := "Only write business logic beyond the generated CRUD; do not rewrite the scaffold. Run gokub_context to see the updated domain map."
-		return "generated CRUD domain " + name + " in internal/" + pkg + "/ (" + files + ").\n\n" +
-			"Wire it into your server setup (paste into the cmd/*/main.go where deps is built):\n\n" +
+		base := "generated CRUD domain " + name + " in internal/" + pkg + "/ (" + files + ")."
+		if wired, werr := generator.AutoWireDomain(root, name, auth); werr == nil && wired != "" {
+			return base + " Wired into " + wired + ".\n\n" + notes, nil
+		}
+		return base + "\n\nWire it into your server setup (paste into the cmd/*/main.go where deps is built):\n\n" +
 			generator.CRUDWiringSnippet(m.Module, name, m.Database, auth) + "\n\n" + notes, nil
 	case "gokub_new_project":
 		name := stringArgument(call.Arguments, "name")

@@ -35,8 +35,10 @@ detected framework and database; your job is the business rules on top.
      or the `gokub_add_crud` MCP tool with a `sql` argument. `id`/`created_at`/
      `updated_at` are ignored and no migration is written (the table already exists).
      The resource name is derived from the table name when omitted.
-3. **Wire it in:** paste the returned snippet into the service composition root
-   (the `cmd/*` main where the server and routes are built).
+3. **Wiring is automatic:** GOKUB inserts the domain's `Register` call and import
+   into `cmd/*/main.go` at the `// gokub:register` marker. Only if the tool reports
+   it could not wire (a hand-edited main without the marker) paste the returned
+   snippet into the composition root where `deps` is built.
 4. **Now add only what GOKUB cannot infer** — the business behavior: extra service
    methods, domain rules, validation beyond field tags, events, and non-CRUD routes.
    Keep HTTP/SQL/SDK types out of domain and repository interfaces.

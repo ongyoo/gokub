@@ -40,6 +40,7 @@ func main() {
 	if err := %[2]s.Register(server.API(), deps); err != nil {
 		logrus.Fatalf("register %[2]s: %%v", err)
 	}
+	// gokub:register
 
 	if err := server.Run(); err != nil {
 		logrus.Fatalf("server: %%v", err)
