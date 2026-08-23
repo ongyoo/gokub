@@ -209,6 +209,7 @@ func TestNewWizardCreatesProjectFromStepAnswers(t *testing.T) {
 		"1",
 		"1",
 		"1",
+		"1",
 		"none",
 		"1",
 		"1",

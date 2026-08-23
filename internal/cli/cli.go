@@ -803,6 +803,9 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	if wizard && !setFlags["messaging"] {
 		*messaging = prompts.choice("Messaging", []string{"none", "kafka", "rabbitmq", "nats"}, *messaging)
 	}
+	if wizard && !setFlags["handler-style"] {
+		*handlerStyle = prompts.choice("Handler style", []string{"explicit", "result"}, *handlerStyle)
+	}
 	if wizard && !setFlags["features"] {
 		*features = prompts.ask("Add-ons (comma-separated: redis,auth,email,otel,cron,websocket,grpc,outbox — or none)", "none")
 	}
