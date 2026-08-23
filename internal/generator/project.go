@@ -130,6 +130,34 @@ func writeAgentFiles(root, provider string, replaceFiles, forceSkills bool) ([]s
 	return written, nil
 }
 
+// kitProvidedFeatures are wired by the kit generator itself (database,
+// messaging, CI), so they must not be scaffolded again as standalone packages.
+var kitProvidedFeatures = map[string]bool{
+	"postgres": true, "pgx": true, "mongodb": true,
+	"kafka": true, "rabbitmq": true, "nats": true,
+	"docker": true, "github-actions": true,
+}
+
+// ApplyAddOns scaffolds the standalone add-on features in the list (redis, auth,
+// email, …), skipping kit-provided ones, and runs a single tidy afterwards so
+// their new dependencies resolve.
+func ApplyAddOns(root string, features []string) error {
+	added := false
+	for _, feature := range features {
+		if kitProvidedFeatures[feature] {
+			continue
+		}
+		if err := AddFeature(root, feature, ""); err != nil {
+			return err
+		}
+		added = true
+	}
+	if added {
+		return TidyModule(root)
+	}
+	return nil
+}
+
 func AddFeature(root, feature, name string) error {
 	if name == "" {
 		name = feature

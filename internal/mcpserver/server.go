@@ -142,11 +142,13 @@ func tools() []tool {
 			"seed":   map[string]any{"type": "boolean", "description": "Also generate a deterministic sample-data seeder (Seed) and a cmd/seed-<name> runner. Requires a database."},
 		})},
 		{Name: "gokub_new_project", Description: "Scaffold a new production-ready GOKUB service (cmd/<name>-service, an example domain, pkg/*, config, .env, Docker, CI) for the chosen framework and database, in a subdirectory named after the project.", InputSchema: object(map[string]any{
-			"name":      map[string]any{"type": "string", "description": "Project and directory name."},
-			"module":    map[string]any{"type": "string", "description": "Go module path, e.g. github.com/acme/api."},
-			"framework": map[string]any{"type": "string", "enum": []string{"gin", "fiber", "fiber-v2", "echo"}},
-			"database":  map[string]any{"type": "string", "enum": []string{"postgres", "pgx", "mongodb", "none"}},
-			"messaging": map[string]any{"type": "string", "enum": []string{"none", "rabbitmq", "kafka", "nats"}},
+			"name":          map[string]any{"type": "string", "description": "Project and directory name."},
+			"module":        map[string]any{"type": "string", "description": "Go module path, e.g. github.com/acme/api."},
+			"framework":     map[string]any{"type": "string", "enum": []string{"gin", "fiber", "fiber-v2", "echo"}},
+			"database":      map[string]any{"type": "string", "enum": []string{"postgres", "pgx", "mongodb", "none"}},
+			"messaging":     map[string]any{"type": "string", "enum": []string{"none", "rabbitmq", "kafka", "nats"}},
+			"handler_style": map[string]any{"type": "string", "enum": []string{"explicit", "result"}, "description": "explicit Go handlers (default) or result/railway style."},
+			"features":      map[string]any{"type": "string", "description": "Comma-separated add-ons scaffolded with their env vars: redis,auth,email,otel,cron,websocket,grpc,outbox."},
 		}, "name", "module")},
 		{Name: "gokub_init", Description: "Adopt the current Go project: detect framework/database/messaging from go.mod, write .gokub.yaml, and install agent skills without touching source.", InputSchema: object(map[string]any{
 			"framework": map[string]any{"type": "string", "description": "Optional framework override."},
@@ -315,10 +317,26 @@ func callTool(root string, call toolCall) (string, error) {
 		if v := stringArgument(call.Arguments, "messaging"); v != "" {
 			m.Messaging = v
 		}
+		if v := stringArgument(call.Arguments, "handler_style"); v != "" {
+			m.HandlerStyle = v
+		}
+		var addons []string
+		for _, f := range strings.Split(stringArgument(call.Arguments, "features"), ",") {
+			if f = strings.TrimSpace(f); f != "" && f != "none" {
+				if !catalog.HasFeature(f) {
+					return "", fmt.Errorf("unknown feature %q", f)
+				}
+				addons = append(addons, f)
+				manifest.AddFeature(&m, f)
+			}
+		}
 		if err := generator.NewProject(root, m); err != nil {
 			return "", err
 		}
-		return "created project " + name + " in " + name + "/ (framework " + m.Framework + ", database " + m.Database + "). Next: cd " + name + " && make dev", nil
+		if err := generator.ApplyAddOns(filepath.Join(root, name), addons); err != nil {
+			return "", err
+		}
+		return "created project " + name + " in " + name + "/ (framework " + m.Framework + ", database " + m.Database + ", handlers " + m.HandlerStyle + "). Next: cd " + name + " && make dev", nil
 	case "gokub_init":
 		options := projectinit.Options{
 			Provider:  "all",

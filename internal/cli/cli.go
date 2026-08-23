@@ -876,24 +876,10 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	addedFeature := false
-	for _, feature := range m.Features {
-		// The kit generator already provides database, HTTP, messaging, and CI
-		// wiring, so skip standalone infrastructure scaffolds during creation.
-		if standardTemplateFeature(feature) {
-			continue
-		}
-		if err := generator.AddFeature(name, feature, ""); err != nil {
-			return err
-		}
-		addedFeature = true
-	}
-	// Feature scaffolds pull in new dependencies (go-redis, jwt, …) after the
-	// initial tidy, so resolve them once more.
-	if addedFeature {
-		if err := generator.TidyModule(name); err != nil {
-			return fmt.Errorf("resolve dependencies: %w", err)
-		}
+	// Scaffold standalone add-ons (redis, auth, …); the kit generator already
+	// wired database/messaging/CI. This also re-tidies for their new deps.
+	if err := generator.ApplyAddOns(name, m.Features); err != nil {
+		return fmt.Errorf("apply add-ons: %w", err)
 	}
 	success(out, "created %s", name)
 	p := newPalette()
@@ -911,10 +897,6 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	return nil
 }
 
-// standardTemplateFeature reports whether the kit generator already wires the
-// feature (database, messaging, CI), so it must not be scaffolded again as a
-// standalone package at creation. Standalone add-ons (redis, auth, otel, …) are
-// generated from the selected feature list.
 // parseFeatureList splits a comma-separated add-on list, ignoring blanks and
 // "none".
 func parseFeatureList(s string) []string {
@@ -929,13 +911,6 @@ func parseFeatureList(s string) []string {
 		}
 	}
 	return out
-}
-
-func standardTemplateFeature(feature string) bool {
-	return contains([]string{
-		"postgres", "pgx", "mongodb", "kafka", "rabbitmq", "nats",
-		"docker", "github-actions",
-	}, feature)
 }
 
 func validateProjectOptions(m manifest.Manifest) error {
