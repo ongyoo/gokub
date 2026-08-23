@@ -482,6 +482,7 @@ gokub graph
 
 ## Workflow Rules
 
+- Orient first with `+"`gokub context`"+` (or the `+"`gokub_context`"+` MCP tool): one compact call returns the framework, database, handler style, and every domain with its route and fields — cheaper than reading the tree.
 - Prefer GOKUB commands for generated structure changes.
 - Scaffold a domain with real fields, then write only business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Paste the printed wiring snippet into the cmd/*/main.go server setup.
 - Adopt an existing table by deriving fields from its schema: `+"`gokub add crud --from-sql schema.sql`"+` (or `+"`--sql \"CREATE TABLE ...\"`"+`).

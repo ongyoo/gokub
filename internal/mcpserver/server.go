@@ -17,6 +17,7 @@ import (
 	"github.com/ongyoo/gokub/internal/manifest"
 	"github.com/ongyoo/gokub/internal/modelgen"
 	"github.com/ongyoo/gokub/internal/plugins"
+	"github.com/ongyoo/gokub/internal/projectcontext"
 	"github.com/ongyoo/gokub/internal/projectgraph"
 	"github.com/ongyoo/gokub/internal/projectinit"
 	"github.com/ongyoo/gokub/internal/projectstatus"
@@ -116,6 +117,7 @@ func tools() []tool {
 		return schema
 	}
 	return []tool{
+		{Name: "gokub_context", Description: "Get a compact project map to orient before making changes: framework, database, handler style, messaging, and every domain with its route and fields. Prefer this over reading many files.", InputSchema: object(nil)},
 		{Name: "gokub_project_status", Description: "Read the current GOKUB project manifest.", InputSchema: object(nil)},
 		{Name: "gokub_doctor", Description: "Check project structure, manifest, and generated files.", InputSchema: object(nil)},
 		{Name: "gokub_project_score", Description: "Score project architecture, security, testing, and operations with recommendations.", InputSchema: object(nil)},
@@ -179,6 +181,13 @@ func tools() []tool {
 
 func callTool(root string, call toolCall) (string, error) {
 	switch call.Name {
+	case "gokub_context":
+		ctx, err := projectcontext.Build(root)
+		if err != nil {
+			return "", err
+		}
+		content, err := json.Marshal(ctx)
+		return string(content), err
 	case "gokub_project_status":
 		report, err := projectstatus.Build(root)
 		if err != nil {
@@ -284,7 +293,12 @@ func callTool(root string, call toolCall) (string, error) {
 		if err := generator.TidyModule(root); err != nil {
 			return "", fmt.Errorf("resolve dependencies: %w", err)
 		}
-		return "generated CRUD domain " + name + " in internal/" + name + "\n\nWire it into your server setup:\n\n" + generator.CRUDWiringSnippet(m.Module, name, m.Database, auth), nil
+		pkg := generator.FeatureName(name)
+		files := "model.go, repository.go, service.go, service_test.go, handler.go, handler_test.go, router.go, wire.go"
+		notes := "Only write business logic beyond the generated CRUD; do not rewrite the scaffold. Run gokub_context to see the updated domain map."
+		return "generated CRUD domain " + name + " in internal/" + pkg + "/ (" + files + ").\n\n" +
+			"Wire it into your server setup (paste into the cmd/*/main.go where deps is built):\n\n" +
+			generator.CRUDWiringSnippet(m.Module, name, m.Database, auth) + "\n\n" + notes, nil
 	case "gokub_new_project":
 		name := stringArgument(call.Arguments, "name")
 		module := stringArgument(call.Arguments, "module")

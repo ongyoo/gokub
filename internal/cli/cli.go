@@ -24,6 +24,7 @@ import (
 	"github.com/ongyoo/gokub/internal/mcpserver"
 	"github.com/ongyoo/gokub/internal/modelgen"
 	"github.com/ongyoo/gokub/internal/plugins"
+	"github.com/ongyoo/gokub/internal/projectcontext"
 	"github.com/ongyoo/gokub/internal/projectgraph"
 	"github.com/ongyoo/gokub/internal/projectinit"
 	"github.com/ongyoo/gokub/internal/projectstatus"
@@ -59,6 +60,8 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) error {
 		return runSwitch(args[1:], out)
 	case "status":
 		return runStatus(args[1:], out)
+	case "context":
+		return runContext(args[1:], out)
 	case "doctor":
 		return runDoctor(args[1:], out)
 	case "score":
@@ -1266,6 +1269,38 @@ func runDisable(args []string, out io.Writer) error {
 	return nil
 }
 
+func runContext(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("context", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	jsonOutput := fs.Bool("json", false, "write the machine-readable project map")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	ctx, err := projectcontext.Build(".")
+	if err != nil {
+		return fmt.Errorf("run inside a GOKUB project: %w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(out).Encode(ctx)
+	}
+	p := newPalette()
+	fmt.Fprintf(out, "%s  %s\n", p.silver(ctx.Name), p.dim(ctx.Module))
+	stack := ctx.Framework + " · " + ctx.Database + " · " + ctx.HandlerStyle
+	if ctx.Messaging != "" {
+		stack += " · " + ctx.Messaging
+	}
+	fmt.Fprintf(out, "%s\n", p.amber(stack))
+	if len(ctx.Domains) == 0 {
+		fmt.Fprintf(out, "%s\n", p.dim("no domains yet — scaffold one with 'gokub add crud <name> --fields \"...\"'"))
+		return nil
+	}
+	fmt.Fprintf(out, "%s\n", p.dim("domains:"))
+	for _, d := range ctx.Domains {
+		fmt.Fprintf(out, "  %-12s %-16s %s\n", p.silver(d.Name), p.dim(d.Route), p.dim("["+strings.Join(d.Fields, ", ")+"]"))
+	}
+	return nil
+}
+
 func runStatus(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -1494,6 +1529,9 @@ func machineOutputMode(args []string) bool {
 		return true
 	}
 	if args[0] == "status" && len(args) == 2 && args[1] == "--json" {
+		return true
+	}
+	if args[0] == "context" {
 		return true
 	}
 	if len(args) < 2 {
@@ -1984,6 +2022,7 @@ func usage(out io.Writer) {
 	commandLine(out, exe+" disable <capability> [provider]", "disable a capability or provider")
 	commandLine(out, exe+" switch <capability> <provider>", "replace a capability provider")
 	commandLine(out, exe+" status", "show project and capability state")
+	commandLine(out, exe+" context", "compact project map (stack + domains) for humans and AI")
 	commandLine(out, exe+" doctor", "check project health")
 	commandLine(out, exe+" score", "measure architecture, security, testing, and operations")
 	commandLine(out, exe+" graph", "visualize internal Go package dependencies")
@@ -2107,6 +2146,9 @@ func help(args []string, out io.Writer) {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, p.silver("Example"))
 		commandLine(out, "gokub status", "")
+	case "context":
+		commandLine(out, "gokub context", "compact project map: stack + domains, routes, and fields")
+		commandLine(out, "gokub context --json", "same map as machine-readable JSON for AI agents")
 	case "doctor":
 		commandLine(out, "gokub doctor", "check project structure, manifest readability, and generated folders")
 		commandLine(out, "gokub doctor --json", "write the check summary as machine-readable JSON")

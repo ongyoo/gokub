@@ -49,6 +49,8 @@ gokub new api --framework fiber-v2 --database pgx --handler-style result
 gokub new api --features redis,auth,email   # scaffold add-ons + their env vars
 gokub status
 gokub status --json
+gokub context          # compact stack + domains map (token-cheap for AI)
+gokub context --json
 gokub doctor
 gokub doctor --json
 gokub score
