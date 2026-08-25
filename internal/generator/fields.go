@@ -78,7 +78,9 @@ func parseFields(spec string) ([]Field, error) {
 		if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" {
 			validate = strings.TrimSpace(parts[2])
 		}
-		if !optional {
+		// Booleans are never "required": go-playground/validator treats a false
+		// bool as the zero value and rejects it, so a valid false would 400.
+		if !optional && def.goType != "bool" {
 			if validate == "" {
 				validate = "required"
 			} else if !strings.Contains(validate, "required") {
@@ -346,7 +348,9 @@ func sqlColumnDefs(fields []Field) string {
 // create body should be rejected with 400).
 func hasRequired(fields []Field) bool {
 	for _, f := range fields {
-		if !f.Optional {
+		// Match the validator: only fields carrying "required" reject an empty
+		// body, so a bool-only domain does not emit a bogus 400 test.
+		if strings.Contains(f.Validate, "required") {
 			return true
 		}
 	}
@@ -367,6 +371,14 @@ func sampleJSONValue(f Field) string {
 	case "map[string]any":
 		return "{}"
 	default: // string / uuid
+		// oneof=a b c → the first allowed value, so the fixture passes validation.
+		if idx := strings.Index(f.Validate, "oneof="); idx >= 0 {
+			opts := strings.Fields(f.Validate[idx+len("oneof="):])
+			if len(opts) > 0 {
+				first := strings.TrimRight(opts[0], ",") // stop at the next rule
+				return `"` + first + `"`
+			}
+		}
 		if strings.Contains(f.Validate, "email") {
 			return `"user@example.com"`
 		}

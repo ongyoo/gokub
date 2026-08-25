@@ -736,6 +736,7 @@ func kitRepositoryFile(pkg, typeName, database string, fields []Field) string {
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -796,10 +797,16 @@ func (r *repository) Get(ctx context.Context, id string) (*%[2]s, error) {
 }
 
 func (r *repository) Update(ctx context.Context, id string, updates map[string]any) (*%[2]s, error) {
-	if err := r.db.WithContext(ctx).Model(&%[2]s{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	item, err := r.Get(ctx, id)
+	if err != nil {
 		return nil, err
 	}
-	return r.Get(ctx, id)
+%[4]s
+	item.UpdatedAt = time.Now().UTC()
+	if err := r.db.WithContext(ctx).Save(item).Error; err != nil {
+		return nil, err
+	}
+	return item, nil
 }
 
 func (r *repository) Delete(ctx context.Context, id string) error {
@@ -812,7 +819,7 @@ func (r *repository) Delete(ctx context.Context, id string) error {
 	}
 	return nil
 }
-`, pkg, typeName, searchGorm)
+`, pkg, typeName, searchGorm, pgxApplyMap(fields))
 }
 
 func kitMongoRepositoryFile(pkg, typeName string, fields []Field) string {
@@ -902,15 +909,16 @@ func (r *repository) Get(ctx context.Context, id string) (*%[2]s, error) {
 }
 
 func (r *repository) Update(ctx context.Context, id string, updates map[string]any) (*%[2]s, error) {
-	updates["updatedAt"] = time.Now().UTC()
-	res, err := r.col.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": updates})
+	item, err := r.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if res.MatchedCount == 0 {
-		return nil, ErrNotFound
+%[6]s
+	item.UpdatedAt = time.Now().UTC()
+	if _, err := r.col.ReplaceOne(ctx, bson.M{"_id": id}, item); err != nil {
+		return nil, err
 	}
-	return r.Get(ctx, id)
+	return item, nil
 }
 
 func (r *repository) Delete(ctx context.Context, id string) error {
@@ -923,7 +931,7 @@ func (r *repository) Delete(ctx context.Context, id string) error {
 	}
 	return nil
 }
-`, pkg, typeName, autoMigrate, searchMongo, regexpImport)
+`, pkg, typeName, autoMigrate, searchMongo, regexpImport, pgxApplyMap(fields))
 }
 
 func kitPgxRepositoryFile(pkg, typeName string, fields []Field) string {
