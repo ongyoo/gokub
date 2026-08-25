@@ -570,6 +570,7 @@ gokub graph
 - Prefer GOKUB commands for generated structure changes.
 - Scaffold a domain with real fields, then write only business logic: `+"`gokub add crud <name> --fields \"customer:string,total:float64,paidAt:time,note:string?\"`"+` (or the `+"`gokub_add_crud`"+` MCP tool). Paste the printed wiring snippet into the cmd/*/main.go server setup.
 - Adopt an existing table by deriving fields from its schema: `+"`gokub add crud --from-sql schema.sql`"+` (or `+"`--sql \"CREATE TABLE ...\"`"+`).
+- Add a non-CRUD endpoint (upsert, aggregate, callback) with `+"`gokub add endpoint <domain> <name> --method POST --path /name`"+`: it scaffolds the handler, a Service method stub, and the route — write only the business logic.
 - Use `+"`gokub add <feature>`"+` for capabilities such as auth, redis, kafka, rabbitmq, grpc, cron, email, websocket.
 - Use `+"`gokub recipe add <name>`"+` for multi-capability installs.
 - Keep `+"`.gokub.yaml`"+` in sync when generated capabilities change.

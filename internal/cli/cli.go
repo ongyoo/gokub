@@ -956,6 +956,9 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	if feature == "model" {
 		return runAddModel(args[1:], in, out)
 	}
+	if feature == "endpoint" {
+		return runAddEndpoint(args[1:], out)
+	}
 	// `custom` generates a named domain module (the CRUD five-file scaffold).
 	if feature == "custom" {
 		if len(args) < 2 {
@@ -1035,6 +1038,35 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 			fmt.Fprintf(out, "    %s\n", p.silver("go run ./cmd/seed-"+generator.FeatureName(name)+" -n 50"))
 		}
 	}
+	return nil
+}
+
+func runAddEndpoint(args []string, out io.Writer) error {
+	positional := []string{}
+	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+	if len(positional) < 2 {
+		return fmt.Errorf("usage: gokub add endpoint <domain> <name> [--method POST] [--path /name]")
+	}
+	fs := flag.NewFlagSet("add endpoint", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	method := fs.String("method", "POST", "HTTP method: GET|POST|PUT|PATCH|DELETE")
+	path := fs.String("path", "", "route path relative to the domain group (default /<name>)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	domain, name := positional[0], positional[1]
+	if err := generator.AddEndpoint(".", domain, name, *method, *path); err != nil {
+		return err
+	}
+	if err := generator.TidyModule("."); err != nil {
+		return fmt.Errorf("resolve dependencies: %w", err)
+	}
+	p := newPalette()
+	success(out, "added endpoint %s.%s", generator.FeatureName(domain), name)
+	fmt.Fprintf(out, "  %s %s\n", p.dim("implement:"), p.silver("internal/"+generator.FeatureName(domain)+"/"+name+".go"))
 	return nil
 }
 
@@ -2086,6 +2118,7 @@ func help(args []string, out io.Writer) {
 		commandLine(out, "gokub add crud product", "")
 		commandLine(out, `gokub add crud order --fields "customer:string,total:float64,paidAt:time"`, "")
 		commandLine(out, "gokub add crud --from-sql schema.sql", "derive fields from an existing table")
+		commandLine(out, "gokub add endpoint order upsert --method POST", "scaffold a non-CRUD route + service stub")
 		commandLine(out, "gokub add crud order --auth", "protect routes with JWT RequireAuth")
 		commandLine(out, "gokub add crud order --seed", "generate a sample-data seeder + cmd/seed-order")
 		commandLine(out, "gokub add kafka", "")
