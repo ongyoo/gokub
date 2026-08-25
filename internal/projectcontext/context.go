@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/ongyoo/gokub/internal/generator"
 	"github.com/ongyoo/gokub/internal/manifest"
@@ -70,7 +71,7 @@ func Build(root string) (Context, error) {
 		ctx.Domains = append(ctx.Domains, Domain{
 			Name:   entry.Name(),
 			Route:  "/api/" + generator.Pluralize(entry.Name()),
-			Fields: modelFields(filepath.Join(dir, "model.go")),
+			Fields: modelFields(filepath.Join(dir, "model.go"), entry.Name()),
 		})
 	}
 	sort.Slice(ctx.Domains, func(i, j int) bool { return ctx.Domains[i].Name < ctx.Domains[j].Name })
@@ -82,9 +83,12 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// modelFields parses model.go and returns the entity struct's field names,
-// excluding the GOKUB-managed id/timestamps and the request DTO.
-func modelFields(path string) []string {
+// modelFields parses model.go and returns the field names of the entity struct
+// — the one whose name matches the domain (e.g. "superadmin" -> Superadmin), or
+// the sole ID-bearing struct when there is exactly one. It deliberately returns
+// nil rather than guessing when a domain has many unrelated structs (an
+// aggregate/dashboard package), so the AI map never reports the wrong entity.
+func modelFields(path, domain string) []string {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -93,6 +97,8 @@ func modelFields(path string) []string {
 	if err != nil {
 		return nil
 	}
+	want := normalizeIdent(domain)
+	var idMatches [][]string
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.TYPE {
@@ -104,17 +110,43 @@ func modelFields(path string) []string {
 				continue
 			}
 			st, ok := ts.Type.(*ast.StructType)
-			if !ok {
+			if !ok || strings.HasSuffix(ts.Name.Name, "Request") || ts.Name.Name == "Query" {
 				continue
 			}
-			// The entity is the struct carrying the managed ID field; this skips
-			// the Query and request DTO structs in the same file.
+			// A struct named like the domain is unambiguously the entity.
+			if normalizeIdent(ts.Name.Name) == want {
+				return structFields(st)
+			}
 			if names := entityFields(st); names != nil {
-				return names
+				idMatches = append(idMatches, names)
 			}
 		}
 	}
+	// Fall back to an ID-bearing struct only when there is exactly one, so an
+	// aggregate package with several row structs reports no fields, not wrong ones.
+	if len(idMatches) == 1 {
+		return idMatches[0]
+	}
 	return nil
+}
+
+// normalizeIdent lowercases an identifier and drops underscores so "SuperAdmin",
+// "super_admin", and "superadmin" compare equal.
+func normalizeIdent(s string) string {
+	return strings.ToLower(strings.ReplaceAll(s, "_", ""))
+}
+
+// structFields returns the exported business field names of a struct.
+func structFields(st *ast.StructType) []string {
+	var fields []string
+	for _, field := range st.Fields.List {
+		for _, name := range field.Names {
+			if name.IsExported() && !managedFields[name.Name] {
+				fields = append(fields, name.Name)
+			}
+		}
+	}
+	return fields
 }
 
 // entityFields returns the business field names of a struct only if it is the
