@@ -127,8 +127,8 @@ func Register(api %[4]s, deps app.Deps, mw ...%[5]s) error {
 	if err := service.AutoMigrate(context.Background()); err != nil {
 		return err
 	}
-	SetRoutes(api.Group("/%[1]ss"), NewHandler(service), mw...)
+	SetRoutes(api.Group("/%[7]s"), NewHandler(service), mw...)
 	return nil
 }
-`, domain, imports, typeName, groupType, mwType, repoArg)
+`, domain, imports, typeName, groupType, mwType, repoArg, Pluralize(domain))
 }

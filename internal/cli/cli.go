@@ -37,11 +37,21 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) error {
 	if len(args) > 0 && args[0] == "mcp" {
 		return runMCP(args[1:], in, out)
 	}
-	if !machineOutputMode(args) {
+	if bannerAllowed(args, out) {
 		startupLogo(out, gokub.Version)
 	}
 	if len(args) == 0 {
 		return runCommandCenter(in, out, errOut)
+	}
+	// `gokub <command> --help` shows that command's help instead of surfacing a
+	// "flag: help requested" parse error from the subcommand flag set.
+	if args[0] != "help" {
+		for _, a := range args[1:] {
+			if a == "-h" || a == "--help" || a == "help" {
+				help([]string{args[0]}, out)
+				return nil
+			}
+		}
 	}
 	switch args[0] {
 	case "init":
@@ -1533,6 +1543,21 @@ func scoreThresholdError(score, threshold int) error {
 	return nil
 }
 
+// bannerAllowed reports whether the startup logo should print. It is suppressed
+// for machine/JSON output, when GOKUB_NO_BANNER or a CI environment is set, or
+// when stdout is not an interactive terminal (piped into a file, a pager, or an
+// AI agent).
+func bannerAllowed(args []string, out io.Writer) bool {
+	if machineOutputMode(args) {
+		return false
+	}
+	if os.Getenv("GOKUB_NO_BANNER") != "" || os.Getenv("CI") != "" {
+		return false
+	}
+	file, ok := out.(*os.File)
+	return ok && terminalAvailable(file)
+}
+
 func machineOutputMode(args []string) bool {
 	if len(args) < 1 {
 		return false
@@ -1687,7 +1712,14 @@ func runUpgrade(args []string, in io.Reader, out io.Writer) error {
 	if !plan.NeedsUpgrade || *checkOnly {
 		return nil
 	}
+	if !*yes && (os.Getenv("CI") != "" || os.Getenv("GOKUB_YES") != "") {
+		*yes = true
+	}
 	if !*yes {
+		inFile, ok := in.(*os.File)
+		if !ok || !terminalAvailable(inFile) {
+			return fmt.Errorf("upgrade needs confirmation; re-run with --yes (or set CI=1 / GOKUB_YES=1) to apply non-interactively")
+		}
 		choice := newPrompter(in, out, 1).choice("Apply upgrade", []string{"no", "yes"}, "no")
 		if choice != "yes" {
 			fmt.Fprintln(out, newPalette().dim("Upgrade cancelled. No files changed."))

@@ -687,6 +687,16 @@ tmp
 // FeatureName returns the normalized package/directory name for a resource.
 func FeatureName(name string) string { return featureName(name) }
 
+// Pluralize returns the route path segment for a resource name: a trailing "s"
+// is kept as-is (already plural) instead of doubled, so "settings" stays
+// "settings" rather than "settingss".
+func Pluralize(name string) string {
+	if strings.HasSuffix(name, "s") {
+		return name
+	}
+	return name + "s"
+}
+
 func featureName(name string) string {
 	name = strings.ReplaceAll(name, "-", "")
 	name = strings.ReplaceAll(name, "_", "")

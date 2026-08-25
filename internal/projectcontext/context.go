@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/ongyoo/gokub/internal/generator"
 	"github.com/ongyoo/gokub/internal/manifest"
 )
 
@@ -68,7 +69,7 @@ func Build(root string) (Context, error) {
 		}
 		ctx.Domains = append(ctx.Domains, Domain{
 			Name:   entry.Name(),
-			Route:  "/api/" + entry.Name() + "s",
+			Route:  "/api/" + generator.Pluralize(entry.Name()),
 			Fields: modelFields(filepath.Join(dir, "model.go")),
 		})
 	}

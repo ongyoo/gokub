@@ -45,7 +45,7 @@ func Score(root string) ScoreReport {
 		),
 		category("Security",
 			scoreCheck("Environment example", isFile(filepath.Join(root, ".env.example")), "Document required variables in .env.example without secrets."),
-			scoreCheck("Local secrets ignored", fileHas(filepath.Join(root, ".gitignore"), ".env"), "Add .env files to .gitignore."),
+			scoreCheck("Local secrets ignored", envIgnored(root), "Add .env files to .gitignore."),
 			scoreCheck("Non-root container", fileHas(filepath.Join(root, "Dockerfile"), "USER "), "Run the production container as a non-root user."),
 			scoreCheck("Secure HTTP headers", goTreeHas(root, "X-Content-Type-Options"), "Add secure response headers such as X-Content-Type-Options."),
 			scoreCheck("Security profile", fileHas(filepath.Join(root, manifest.FileName), "security:"), "Declare the project security profile in .gokub.yaml."),
@@ -61,7 +61,7 @@ func Score(root string) ScoreReport {
 			scoreCheck("Container build", isFile(filepath.Join(root, "Dockerfile")), "Add a reproducible multi-stage Dockerfile."),
 			scoreCheck("Deployment assets", isDir(filepath.Join(root, "deployments")) || isFile(filepath.Join(root, "docker-compose.yml")), "Add deployment or local orchestration assets."),
 			scoreCheck("Health endpoint", goTreeHas(root, "/health/live"), "Expose a liveness endpoint at /health/live."),
-			scoreCheck("Graceful shutdown", goTreeHas(root, "signal.NotifyContext"), "Handle SIGINT and SIGTERM with graceful shutdown."),
+			scoreCheck("Graceful shutdown", goTreeHas(root, "signal.Notify"), "Handle SIGINT and SIGTERM with graceful shutdown."),
 			scoreCheck("Structured logging", goTreeHas(root, "log/slog") || goTreeHas(root, "sirupsen/logrus"), "Use structured logging for operational events."),
 		),
 	}
@@ -126,6 +126,26 @@ func isFile(path string) bool {
 func fileHas(path, text string) bool {
 	content, err := os.ReadFile(path)
 	return err == nil && strings.Contains(string(content), text)
+}
+
+// envIgnored reports whether .env is git-ignored by the project's .gitignore or
+// any parent .gitignore (a monorepo often ignores it at the repository root).
+func envIgnored(root string) bool {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		dir = root
+	}
+	for i := 0; i < 8; i++ {
+		if fileHas(filepath.Join(dir, ".gitignore"), ".env") {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return false
 }
 
 func goTreeHas(root, text string) bool {

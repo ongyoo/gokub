@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ongyoo/gokub/internal/goversion"
@@ -51,8 +52,41 @@ func Check(root, targetVersion string) (Plan, error) {
 		}
 		plan.Changes = append(plan.Changes, fmt.Sprintf("generator metadata %s -> %s", current, targetVersion))
 	}
+	if stale := deprecatedFeatures(m.Features); len(stale) > 0 {
+		plan.Changes = append(plan.Changes, "drop deprecated feature entries (now database/messaging): "+strings.Join(stale, ", "))
+	}
 	plan.NeedsUpgrade = len(plan.Changes) > 0
 	return plan, nil
+}
+
+// deprecatedFeatureSet lists feature-list entries that later schema versions
+// moved to the database or messaging fields; they must not linger in features.
+var deprecatedFeatureSet = map[string]bool{
+	"postgres": true, "pgx": true, "mongodb": true,
+	"kafka": true, "rabbitmq": true, "nats": true,
+}
+
+// deprecatedFeatures returns the stale entries present in the feature list.
+func deprecatedFeatures(features []string) []string {
+	var stale []string
+	for _, f := range features {
+		if deprecatedFeatureSet[f] {
+			stale = append(stale, f)
+		}
+	}
+	return stale
+}
+
+// withoutDeprecatedFeatures returns the feature list with stale database/
+// messaging entries removed.
+func withoutDeprecatedFeatures(features []string) []string {
+	out := features[:0:0]
+	for _, f := range features {
+		if !deprecatedFeatureSet[f] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func Apply(root, targetVersion string) (Result, error) {
@@ -87,6 +121,7 @@ func Apply(root, targetVersion string) (Result, error) {
 	if m.GoVersion == "" {
 		m.GoVersion = projectGoVersion(root)
 	}
+	m.Features = withoutDeprecatedFeatures(m.Features)
 	if err := manifest.Write(path, m); err != nil {
 		return Result{}, fmt.Errorf("write upgraded manifest (backup: %s): %w", backup, err)
 	}
