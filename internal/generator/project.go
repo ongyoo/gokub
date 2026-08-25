@@ -209,7 +209,13 @@ func AutoWireDomain(root, name string, auth bool) (string, error) {
 		if strings.Contains(content, pkg+".Register(") {
 			return path, nil // already wired
 		}
-		call := pkg + ".Register(server.API(), deps"
+		// Prefer the shared api group variable when present so the domain
+		// inherits any group-wide middleware; fall back to server.API().
+		group := "server.API()"
+		if strings.Contains(content, "\tapi :=") {
+			group = "api"
+		}
+		call := pkg + ".Register(" + group + ", deps"
 		if auth {
 			call += ", middleware.RequireAuth()"
 		}
@@ -246,7 +252,7 @@ func CRUDWiringSnippet(module, name, database string, auth bool) string {
 		mwArg = ", middleware.RequireAuth()"
 	}
 	return fmt.Sprintf("import %q\n\n"+
-		"if err := %s.Register(server.API(), deps%s); err != nil {\n"+
+		"if err := %s.Register(api, deps%s); err != nil {\n"+
 		"\tlogrus.Fatalf(\"register %s: %%v\", err)\n"+
 		"}",
 		module+"/internal/"+pkg, pkg, mwArg, pkg)

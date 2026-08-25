@@ -36,8 +36,11 @@ func main() {
 	server.RegisterHealth(%[6]s)
 	server.RegisterSwagger()
 
+	// api is the shared route group every domain mounts under. Attach
+	// group-wide middleware (e.g. auth) here and all domains inherit it.
+	api := server.API()
 	deps := %[7]s
-	if err := %[2]s.Register(server.API(), deps); err != nil {
+	if err := %[2]s.Register(api, deps); err != nil {
 		logrus.Fatalf("register %[2]s: %%v", err)
 	}
 	// gokub:register

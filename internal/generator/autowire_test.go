@@ -38,7 +38,7 @@ func TestAutoWireDomain(t *testing.T) {
 	}
 	data, _ := os.ReadFile(mainPath)
 	src := string(data)
-	if n := strings.Count(src, "order.Register(server.API(), deps)"); n != 1 {
+	if n := strings.Count(src, "order.Register(api, deps)"); n != 1 {
 		t.Fatalf("expected exactly one order.Register call, got %d:\n%s", n, src)
 	}
 	if !strings.Contains(src, `"github.com/example/svc/internal/order"`) {
@@ -57,7 +57,7 @@ func TestAutoWireDomain(t *testing.T) {
 	}
 	data, _ = os.ReadFile(mainPath)
 	src = string(data)
-	if !strings.Contains(src, "invoice.Register(server.API(), deps, middleware.RequireAuth())") {
+	if !strings.Contains(src, "invoice.Register(api, deps, middleware.RequireAuth())") {
 		t.Errorf("auth domain not wired with middleware:\n%s", src)
 	}
 
