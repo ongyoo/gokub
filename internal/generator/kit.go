@@ -1229,7 +1229,12 @@ import (
 	"testing"
 )
 
+// memRepository is an in-memory Repository for tests. It embeds the Repository
+// interface so that adding new methods to Repository does not break this fake —
+// only the methods the tests exercise are implemented; any unimplemented method
+// would panic if called (it never is).
 type memRepository struct {
+	Repository
 	items map[string]*%[2]s
 }
 
