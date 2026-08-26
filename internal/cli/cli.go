@@ -852,12 +852,9 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 		p := newPalette()
 		fmt.Fprintf(out, "  %s Go %s: %s\n", p.amber("note:"), m.GoVersion, goversion.Description(m.GoVersion))
 	}
-	if m.Database != "none" {
-		manifest.AddFeature(&m, m.Database)
-	}
-	if m.Messaging != "none" {
-		manifest.AddFeature(&m, m.Messaging)
-	}
+	// The database and messaging live in their own manifest fields; do not also
+	// record them as features. "pgx" in particular is not a catalog feature and
+	// made doctor fail on every fresh project.
 	for _, feature := range parseFeatureList(*features) {
 		if !catalog.HasFeature(feature) {
 			return fmt.Errorf("unknown add-on %q", feature)
