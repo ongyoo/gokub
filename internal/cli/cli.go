@@ -525,6 +525,36 @@ func runTemplate(args []string, in io.Reader, out io.Writer) error {
 		}
 		success(out, "installed template %s", installed)
 		return nil
+	case "create":
+		if len(args) < 2 || strings.HasPrefix(args[1], "-") {
+			return fmt.Errorf("usage: gokub template create <name> [--from <project-dir>]")
+		}
+		name := args[1]
+		fs := flag.NewFlagSet("template create", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		from := fs.String("from", ".", "project directory to turn into a template")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		tmp, err := os.MkdirTemp("", "gokub-template-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		staged := filepath.Join(tmp, name)
+		module, projectName, err := customtemplates.Scaffold(*from, staged)
+		if err != nil {
+			return err
+		}
+		installed, err := customtemplates.Add(name, staged)
+		if err != nil {
+			return err
+		}
+		p := newPalette()
+		success(out, "created template %s from %s", installed, module)
+		fmt.Fprintf(out, "  %s %s\n", p.dim("placeholders:"), p.silver("{{module}} (was "+module+"), {{project_name}} (was "+projectName+")"))
+		fmt.Fprintf(out, "  %s %s\n", p.dim("use:"), p.silver("gokub new <name> --template "+installed+" --module github.com/you/<name>"))
+		return nil
 	case "remove":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: gokub template remove <name>")
@@ -2252,6 +2282,7 @@ func help(args []string, out io.Writer) {
 		commandLine(out, "--ref <tag>", "pin a Git branch or tag")
 		commandLine(out, "--subdir <path>", "install one template from a repository subdirectory")
 		commandLine(out, "--name <name>", "choose the local template name")
+		commandLine(out, "gokub template create <name> [--from dir]", "turn a project into a template automatically")
 		commandLine(out, "gokub template add <path>", "install a folder using its directory name")
 		commandLine(out, "gokub template add <name> <path>", "install a folder with a custom name")
 		commandLine(out, "gokub template list", "list installed custom templates")

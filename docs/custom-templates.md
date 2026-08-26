@@ -4,6 +4,27 @@ GOKUB can turn any local folder into a reusable project template. Installed
 templates are copied into `~/.gokub/templates`, so the original folder can be moved
 or deleted afterward.
 
+## Easiest way: `gokub template create`
+
+Turn an existing project into a template in one command — no manual find/replace.
+From the project root:
+
+```bash
+gokub template create my-template            # uses the current directory
+gokub template create my-template --from ./some/project
+```
+
+It copies the project, rewrites the Go module path to `{{module}}` and the
+`cmd/<name>-service` directory to `cmd/{{project_name}}-service`, drops
+`.gokub.yaml`/`.env`/`.git`, and installs it. Then:
+
+```bash
+gokub new myapp --template my-template --module github.com/me/myapp
+```
+
+Reach for the manual steps below only when you need extra placeholders beyond
+module and project name.
+
 ## Quick Start
 
 Given this folder:

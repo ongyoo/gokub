@@ -14,7 +14,51 @@ import (
 var excluded = map[string]bool{
 	".git": true, ".gocache": true, ".idea": true, "node_modules": true,
 	"dist": true, "tmp": true, ".env": true, ".DS_Store": true,
-	".gokub-template.json": true,
+	".gokub-template.json": true, ".gokub.yaml": true, "gokub.init": true,
+}
+
+// Scaffold turns an existing project into a reusable template: it copies the
+// tree, rewriting the project's module path to {{module}} and its
+// cmd/<name>-service directory to cmd/{{project_name}}-service, and dropping
+// .gokub.yaml/.env/.git. It returns the detected module and project name.
+func Scaffold(from, out string) (module, name string, err error) {
+	module = moduleFromGoMod(from)
+	if module == "" {
+		return "", "", fmt.Errorf("no go.mod module found in %s; run this from a Go project root or pass --from", from)
+	}
+	name = projectName(from)
+	replacements := map[string]string{module: "{{module}}"}
+	if name != "" {
+		// Only the service directory carries the name in a functional path; a
+		// broad name replacement would over-match, so keep it to that token.
+		replacements[name+"-service"] = "{{project_name}}-service"
+	}
+	if err := copyTree(from, out, replacements); err != nil {
+		_ = os.RemoveAll(out)
+		return "", "", err
+	}
+	return module, name, nil
+}
+
+func moduleFromGoMod(dir string) string {
+	content, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "module "); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return ""
+}
+
+func projectName(dir string) string {
+	if m, err := manifest.Read(filepath.Join(dir, manifest.FileName)); err == nil && m.Name != "" {
+		return m.Name
+	}
+	return filepath.Base(filepath.Clean(dir))
 }
 
 func Add(name, source string) (string, error) {
