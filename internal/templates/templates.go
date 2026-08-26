@@ -58,6 +58,9 @@ func projectName(dir string) string {
 	if m, err := manifest.Read(filepath.Join(dir, manifest.FileName)); err == nil && m.Name != "" {
 		return m.Name
 	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	return filepath.Base(filepath.Clean(dir))
 }
 
