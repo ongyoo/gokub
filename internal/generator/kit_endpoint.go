@@ -12,6 +12,11 @@ import (
 
 var endpointMethods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
 
+// reservedEndpointNames clash with the generated CRUD handler/service methods.
+var reservedEndpointNames = map[string]bool{
+	"list": true, "create": true, "get": true, "update": true, "delete": true, "automigrate": true,
+}
+
 // AddEndpoint scaffolds a non-CRUD endpoint on an existing domain: a handler
 // method, a service method stub, and the route registration — the user writes
 // only the business logic. method defaults to POST, path to "/<name>".
@@ -23,6 +28,9 @@ func AddEndpoint(root, domain, name, method, path string) error {
 	}
 	if !resourceNamePattern.MatchString(name) {
 		return fmt.Errorf("endpoint name %q must be a valid identifier", name)
+	}
+	if reservedEndpointNames[strings.ToLower(name)] {
+		return fmt.Errorf("endpoint name %q clashes with a generated CRUD method; choose another", name)
 	}
 	method = strings.ToUpper(strings.TrimSpace(method))
 	if method == "" {
@@ -38,6 +46,10 @@ func AddEndpoint(root, domain, name, method, path string) error {
 		path = "/" + path
 	}
 
+	file := filepath.Join(dir, snakeCase(name)+".go")
+	if _, err := os.Stat(file); err == nil {
+		return fmt.Errorf("endpoint %q already exists (internal/%s/%s.go)", name, pkg, snakeCase(name))
+	}
 	m, err := manifest.Read(filepath.Join(root, manifest.FileName))
 	if err != nil {
 		return fmt.Errorf("read project manifest: %w", err)
@@ -55,7 +67,6 @@ func AddEndpoint(root, domain, name, method, path string) error {
 	addRoute := endpointRoute(framework, method, path, title)
 	hasRoute := insertAfterAnchor(filepath.Join(dir, "router.go"), endpointRouteAnchor(framework), "\t"+addRoute+"\n")
 
-	file := filepath.Join(dir, snakeCase(name)+".go")
 	if err := writeNew(file, endpointFile(m.Module, framework, pkg, title, name, method, path)); err != nil {
 		return err
 	}
