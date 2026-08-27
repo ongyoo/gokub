@@ -875,6 +875,14 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	m.Architecture = *architecture
 	m.Messaging = *messaging
 	m.Agents = *agents
+	// A community template can carry its own conventions (framework, database, …).
+	// Apply them for any field the user did not set explicitly, so the new
+	// project — and later `gokub add crud` — follow the template's stack.
+	if source, custom, err := customtemplates.Resolve(m.Template); err == nil && custom {
+		if meta, ok := customtemplates.Conventions(source); ok {
+			applyTemplateConventions(&m, meta, setFlags)
+		}
+	}
 	if err := validateProjectOptions(m); err != nil {
 		return err
 	}
@@ -935,6 +943,22 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "  %s\n  %s\n", p.dim("next:"), p.amber("cd "+name+" && go test ./..."))
 	return nil
+}
+
+// applyTemplateConventions fills manifest fields from a template's recorded
+// conventions, skipping any the user set via a flag.
+func applyTemplateConventions(m *manifest.Manifest, meta customtemplates.TemplateMeta, setFlags map[string]bool) {
+	set := func(flag, value string, target *string) {
+		if !setFlags[flag] && value != "" {
+			*target = value
+		}
+	}
+	set("framework", meta.Framework, &m.Framework)
+	set("database", meta.Database, &m.Database)
+	set("messaging", meta.Messaging, &m.Messaging)
+	set("style", meta.Style, &m.Style)
+	set("architecture", meta.Architecture, &m.Architecture)
+	set("handler-style", meta.HandlerStyle, &m.HandlerStyle)
 }
 
 // parseFeatureList splits a comma-separated add-on list, ignoring blanks and

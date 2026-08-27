@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -37,7 +38,90 @@ func Scaffold(from, out string) (module, name string, err error) {
 		_ = os.RemoveAll(out)
 		return "", "", err
 	}
+	// Capture the project's conventions so `gokub new --template` reproduces the
+	// same stack (framework, database, …) and later `gokub add crud` follows it.
+	if meta, ok := detectMeta(from); ok {
+		if data, err := json.MarshalIndent(meta, "", "  "); err == nil {
+			_ = os.WriteFile(filepath.Join(out, metaFileName), data, 0o644)
+		}
+	}
 	return module, name, nil
+}
+
+const metaFileName = ".gokub-template.json"
+
+// TemplateMeta records a template's conventions, read at `gokub new` time.
+type TemplateMeta struct {
+	Framework    string `json:"framework,omitempty"`
+	Database     string `json:"database,omitempty"`
+	Messaging    string `json:"messaging,omitempty"`
+	Style        string `json:"style,omitempty"`
+	Architecture string `json:"architecture,omitempty"`
+	HandlerStyle string `json:"handler_style,omitempty"`
+}
+
+func metaFromManifest(m manifest.Manifest) TemplateMeta {
+	return TemplateMeta{
+		Framework: m.Framework, Database: m.Database, Messaging: m.Messaging,
+		Style: m.Style, Architecture: m.Architecture, HandlerStyle: m.HandlerStyle,
+	}
+}
+
+// detectMeta reads a GOKUB project's manifest directly (exact), or falls back to
+// a light detection from a plain Go project's go.mod.
+func detectMeta(from string) (TemplateMeta, bool) {
+	if m, err := manifest.Read(filepath.Join(from, manifest.FileName)); err == nil {
+		return metaFromManifest(m), true
+	}
+	data, err := os.ReadFile(filepath.Join(from, "go.mod"))
+	if err != nil {
+		return TemplateMeta{}, false
+	}
+	gomod := string(data)
+	meta := TemplateMeta{Framework: detectFrameworkFromGoMod(gomod), Database: detectDatabaseFromGoMod(gomod)}
+	if meta.Framework == "" && meta.Database == "" {
+		return TemplateMeta{}, false
+	}
+	return meta, true
+}
+
+func detectFrameworkFromGoMod(gomod string) string {
+	switch {
+	case strings.Contains(gomod, "gofiber/fiber/v2"):
+		return "fiber-v2"
+	case strings.Contains(gomod, "gofiber/fiber"):
+		return "fiber"
+	case strings.Contains(gomod, "labstack/echo"):
+		return "echo"
+	case strings.Contains(gomod, "gin-gonic/gin"):
+		return "gin"
+	}
+	return ""
+}
+
+func detectDatabaseFromGoMod(gomod string) string {
+	switch {
+	case strings.Contains(gomod, "jackc/pgx"):
+		return "pgx"
+	case strings.Contains(gomod, "mongo-driver"):
+		return "mongodb"
+	case strings.Contains(gomod, "gorm.io"):
+		return "postgres"
+	}
+	return ""
+}
+
+// Metadata returns a resolved template's conventions, if it recorded any.
+func Conventions(source string) (TemplateMeta, bool) {
+	data, err := os.ReadFile(filepath.Join(source, metaFileName))
+	if err != nil {
+		return TemplateMeta{}, false
+	}
+	var meta TemplateMeta
+	if json.Unmarshal(data, &meta) != nil {
+		return TemplateMeta{}, false
+	}
+	return meta, true
 }
 
 func moduleFromGoMod(dir string) string {
@@ -90,6 +174,11 @@ func Add(name, source string) (string, error) {
 	if err := copyTree(source, destination, nil); err != nil {
 		_ = os.RemoveAll(destination)
 		return "", err
+	}
+	// copyTree excludes the metadata file (so it never lands in generated
+	// projects); preserve it in the stored template when present.
+	if data, err := os.ReadFile(filepath.Join(source, metaFileName)); err == nil {
+		_ = os.WriteFile(filepath.Join(destination, metaFileName), data, 0o644)
 	}
 	return name, nil
 }
