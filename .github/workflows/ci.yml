@@ -20,11 +20,11 @@ jobs:
           - "1.22.x"
           - "1.25.x"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: ${{ matrix.go }}
-          cache: true
+          cache: false
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Check module files
@@ -46,8 +46,8 @@ jobs:
     name: verify VS Code extension
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20.x"
           cache: npm
