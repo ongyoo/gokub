@@ -13,8 +13,6 @@ jobs:
   verify:
     name: verify (Go ${{ matrix.go }})
     runs-on: ubuntu-latest
-    env:
-      CGO_ENABLED: 1
     strategy:
       fail-fast: false
       matrix:
@@ -23,7 +21,7 @@ jobs:
           - "1.25.x"
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
           cache: false
