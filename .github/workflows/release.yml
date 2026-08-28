@@ -14,14 +14,14 @@ jobs:
     env:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "20.x"
           cache: npm
@@ -84,7 +84,7 @@ jobs:
         run: gh release upload "${{ github.ref_name }}" "$RUNNER_TEMP/gokub-vscode.vsix" --clobber
       - name: Check out Homebrew tap
         if: env.HOMEBREW_TAP_TOKEN != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: ongyoo/homebrew-tap
           token: ${{ env.HOMEBREW_TAP_TOKEN }}
