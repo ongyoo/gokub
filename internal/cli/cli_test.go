@@ -374,8 +374,13 @@ func TestNewRejectsInvalidOptionsAndExistingTarget(t *testing.T) {
 }
 
 func TestGeneratedProjectTestsPass(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping generated project build in short mode")
+	// This test compiles a generated project, which downloads its third-party
+	// modules (gin, gorm, …). GOKUB itself has no go.sum, so CI cannot cache
+	// them and every run re-fetches from the proxy — flaky under load. Gate it
+	// behind GOKUB_E2E like the other generated-build tests; the generator's
+	// own matrix E2E covers the build across all stacks.
+	if os.Getenv("GOKUB_E2E") == "" {
+		t.Skip("set GOKUB_E2E=1 to build a generated project")
 	}
 	temp := t.TempDir()
 	m := manifest.New("service", "example.com/service")
