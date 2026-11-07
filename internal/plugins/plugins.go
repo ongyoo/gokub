@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/ongyoo/gokub/internal/goversion"
 )
 
 const (
@@ -62,7 +64,7 @@ func Create(root, name, module string) (string, error) {
 	manifestContent = append(manifestContent, '\n')
 	files := map[string][]byte{
 		ManifestFile: manifestContent,
-		"go.mod":     []byte("module " + module + "\n\ngo 1.25\n"),
+		"go.mod":     []byte("module " + module + "\n\ngo " + goversion.SecurityFloor + "\n"),
 		filepath.Join("cmd", "plugin", "main.go"): []byte(pluginMain(name)),
 		"Makefile":   []byte(pluginMakefile(name)),
 		"README.md":  []byte(pluginReadme(name)),

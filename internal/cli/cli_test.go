@@ -266,7 +266,7 @@ func TestNewWizardUsesExampleAPIDefault(t *testing.T) {
 	if !strings.Contains(string(goMod), "module github.com/example/example-api\n") {
 		t.Fatalf("unexpected default go.mod:\n%s", goMod)
 	}
-	if !strings.Contains(string(goMod), "go 1.26\n") {
+	if !strings.Contains(string(goMod), "go 1.26.10\n") {
 		t.Fatalf("default project does not use the recommended Go version:\n%s", goMod)
 	}
 }

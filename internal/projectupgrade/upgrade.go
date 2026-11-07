@@ -136,5 +136,5 @@ func projectGoVersion(root string) string {
 			return version
 		}
 	}
-	return goversion.Conservative
+	return goversion.Recommended
 }

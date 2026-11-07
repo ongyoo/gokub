@@ -68,6 +68,13 @@ func Check(root string) []Result {
 		} else {
 			checks = append(checks, fileContains(filepath.Join(root, "go.mod"), "go "+m.GoVersion, "Go version"))
 			checks = append(checks, Result{Name: "Go version policy", OK: true, Info: "Go " + m.GoVersion + ": " + goversion.Description(m.GoVersion)})
+			if content, readErr := os.ReadFile(filepath.Join(root, "go.mod")); readErr == nil {
+				if version := goversion.EffectiveGoMod(string(content)); goversion.BelowSecurityFloor(version) {
+					// Advisory like the rest of the version policy: legacy projects
+					// are guided to upgrade, not failed.
+					checks = append(checks, Result{Name: "Go security floor", OK: true, Info: "warning: " + goversion.FloorGuidance(version)})
+				}
+			}
 		}
 		if m.Template != "existing" {
 			checks = append(checks, exists(filepath.Join(root, "cmd", m.Name+"-service", "main.go"), "service entrypoint"))

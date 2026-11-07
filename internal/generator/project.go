@@ -395,7 +395,7 @@ func writeNewBytes(path string, content []byte) error {
 }
 
 func moduleFile(module, goVersion string) string {
-	return "module " + module + "\n\ngo " + goVersion + "\n"
+	return "module " + module + "\n\ngo " + goversion.GoModVersion(goVersion) + "\n"
 }
 
 func vscodeLaunchFile(m manifest.Manifest) string {
@@ -646,6 +646,7 @@ jobs:
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.out ./...
       - run: go build ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 `, goVersion)
 }
 

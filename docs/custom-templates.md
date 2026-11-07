@@ -117,7 +117,7 @@ Placeholders work in text-file contents, file names, and directory names.
 |---|---|
 | `{{project_name}}` | `payments-api` |
 | `{{module}}` | `github.com/example/payments-api` |
-| `{{go_version}}` | `1.26`, `1.25`, or the selected custom version |
+| `{{go_version}}` | `1.26` or the selected custom version |
 | `{{template}}` | `team-service` |
 | `{{style}}` | `monolith` or `microservices` |
 | `{{framework}}` | `gin`, `fiber`, `grpc`, or `none` |

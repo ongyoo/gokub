@@ -46,16 +46,20 @@ func Build(root string) (Report, error) {
 		return Report{}, fmt.Errorf("read project manifest: %w", err)
 	}
 	goVersion := m.GoVersion
-	if goVersion == "" {
-		if content, readErr := os.ReadFile(filepath.Join(root, "go.mod")); readErr == nil {
-			goVersion = goversion.ParseGoMod(string(content))
-		}
+	goMod, goModErr := os.ReadFile(filepath.Join(root, "go.mod"))
+	if goVersion == "" && goModErr == nil {
+		goVersion = goversion.ParseGoMod(string(goMod))
 	}
 	goSupport := "unknown"
 	goGuidance := "run gokub upgrade to record the project Go version"
 	if goVersion != "" {
 		goSupport = string(goversion.Classify(goVersion))
 		goGuidance = goversion.Description(goVersion)
+		if goModErr == nil {
+			if effective := goversion.EffectiveGoMod(string(goMod)); goversion.BelowSecurityFloor(effective) {
+				goGuidance += "; " + goversion.FloorGuidance(effective)
+			}
+		}
 	}
 	report := Report{
 		SchemaVersion: m.SchemaVersion, GeneratorVersion: m.GeneratorVersion,

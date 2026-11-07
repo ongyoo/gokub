@@ -816,12 +816,11 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	if wizard && !setFlags["go-version"] {
 		selection := prompts.choice("Go version", []string{
 			goversion.Recommended + " (recommended)",
-			goversion.Conservative + " (conservative)",
 			"Custom",
 		}, goversion.Recommended+" (recommended)")
 		switch selection {
 		case "Custom":
-			*goVersion = promptStepReader(prompts.reader, out, 0, 0, "Go version (major.minor)", goversion.Conservative)
+			*goVersion = promptStepReader(prompts.reader, out, 0, 0, "Go version (major.minor)", goversion.Recommended)
 		default:
 			*goVersion = strings.Fields(selection)[0]
 		}
@@ -2171,7 +2170,7 @@ func help(args []string, out io.Writer) {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, p.silver("Flags"))
 		commandLine(out, "--module <path>", "Go module path")
-		commandLine(out, "--go-version <major.minor>", "Go version, default "+goversion.Recommended+"; "+goversion.Conservative+" is the conservative baseline")
+		commandLine(out, "--go-version <major.minor>", "Go version, default "+goversion.Recommended+" (go.mod pinned to "+goversion.SecurityFloor+")")
 		commandLine(out, "--template <name>", "project template, default gin-clean")
 		commandLine(out, "--style <name>", "project style: monolith or microservices")
 		commandLine(out, "--framework <name>", "web framework, default gin")

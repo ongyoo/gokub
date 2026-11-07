@@ -59,6 +59,6 @@
     "package": "npx @vscode/vsce package --out ../dist/gokub-vscode.vsix"
   },
   "devDependencies": {
-    "@vscode/vsce": "^3.6.0"
+    "@vscode/vsce": "^4.1.0"
   }
 }

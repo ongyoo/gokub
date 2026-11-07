@@ -49,7 +49,7 @@ recommended value. The wizard configures:
 ```text
 Project name      example-api
 Go module         github.com/example/example-api
-Go version        1.26 recommended | 1.25 conservative | custom
+Go version        1.26 recommended | custom
 Project style     monolith | microservices
 Template          monolith | microservices | gin-clean | fiber-clean | custom
 Framework         gin | fiber | grpc | none
