@@ -208,6 +208,20 @@ gokub recipe add event-driven
 
 Recipes update `.gokub.yaml` and generate only missing feature scaffolds.
 
+## AI Build
+
+```bash
+gokub ai adopt                                   # map an existing repository into .gokub/conventions.md
+gokub ai "add an orders resource with a total"   # plan, confirm, then build
+gokub ai --yes "add pagination to products"      # build without the plan step
+gokub ai rules                                   # print the rules handed to the agent
+gokub ai checks --run                            # run the verification suite detected for this project
+gokub ai adopt --check                           # are the recorded conventions still current?
+```
+
+Runs the Claude Code CLI headlessly with GOKUB's rules and skill packs loaded. Requires
+`npm install -g @anthropic-ai/claude-code`. See [AI build](ai-build.md).
+
 ## Templates And Agents
 
 ```bash

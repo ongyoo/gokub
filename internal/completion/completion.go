@@ -105,7 +105,7 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
-const commands = "init new add remove enable disable switch status doctor score graph upgrade update recipe agent template plugin skill mcp completion uninstall version help"
+const commands = "init new ai add remove enable disable switch status doctor score graph upgrade update recipe agent template plugin skill mcp completion uninstall version help"
 const features = "auth crud postgres mongodb redis kafka rabbitmq nats grpc cron email websocket otel docker github-actions outbox model"
 const capabilities = "authentication cache database messaging observability infrastructure"
 
@@ -121,6 +121,7 @@ _gokub() {
     enable|disable|switch) COMPREPLY=( $(compgen -W "` + capabilities + `" -- "$cur") ) ;;
     completion) COMPREPLY=( $(compgen -W "bash zsh fish install" -- "$cur") ) ;;
     recipe) COMPREPLY=( $(compgen -W "list add" -- "$cur") ) ;;
+    ai) COMPREPLY=( $(compgen -W "adopt rules checks" -- "$cur") ) ;;
     template) COMPREPLY=( $(compgen -W "list search install add remove" -- "$cur") ) ;;
     plugin) COMPREPLY=( $(compgen -W "list create install pack verify run remove" -- "$cur") ) ;;
     skill|skills) COMPREPLY=( $(compgen -W "list install remove" -- "$cur") ) ;;
@@ -138,7 +139,7 @@ _gokub() {
     'enable:enable a capability' 'disable:disable a capability' 'switch:switch provider'
     'status:show project state' 'doctor:check project health' 'score:score project health'
     'graph:show dependencies' 'upgrade:upgrade project metadata' 'update:update GOKUB'
-    'recipe:manage recipes' 'agent:configure AI agents' 'template:manage templates'
+    'ai:build with Claude Code under GOKUB rules' 'recipe:manage recipes' 'agent:configure AI agents' 'template:manage templates'
     'plugin:manage plugins' 'skill:manage agent skills' 'mcp:start MCP server'
     'completion:install shell completion' 'uninstall:remove GOKUB' 'version:show version' 'help:show help'
   )
@@ -148,6 +149,7 @@ _gokub() {
     enable|disable|switch) compadd ` + capabilities + ` ;;
     completion) compadd bash zsh fish install ;;
     recipe) compadd list add ;;
+    ai) compadd adopt rules checks ;;
     template) compadd list search install add remove ;;
     plugin) compadd list create install pack verify run remove ;;
     skill|skills) compadd list install remove ;;
@@ -163,6 +165,7 @@ complete -c gokub -n '__fish_seen_subcommand_from add remove' -a '` + features +
 complete -c gokub -n '__fish_seen_subcommand_from enable disable switch' -a '` + capabilities + `'
 complete -c gokub -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish install'
 complete -c gokub -n '__fish_seen_subcommand_from recipe' -a 'list add'
+complete -c gokub -n '__fish_seen_subcommand_from ai' -a 'adopt rules checks'
 complete -c gokub -n '__fish_seen_subcommand_from template' -a 'list search install add remove'
 complete -c gokub -n '__fish_seen_subcommand_from plugin' -a 'list create install pack verify run remove'
 complete -c gokub -n '__fish_seen_subcommand_from skill skills' -a 'list install remove'

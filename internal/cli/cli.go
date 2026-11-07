@@ -84,6 +84,8 @@ func Run(args []string, in io.Reader, out, errOut io.Writer) error {
 		return runUpdate(args[1:], in, out)
 	case "recipe":
 		return runRecipe(args[1:], out)
+	case "ai":
+		return runAI(args[1:], in, out)
 	case "agent":
 		return runAgent(args[1:], out)
 	case "template":
@@ -2130,6 +2132,8 @@ func usage(out io.Writer) {
 	commandLine(out, exe+" plugin [list|create|install|pack|verify|run|remove]", "manage explicit local CLI plugins")
 	commandLine(out, exe+" skill [list|install|remove]", "manage Codex, Claude, Copilot, and agent skills")
 	commandLine(out, exe+" completion install [shell]", "enable Bash, Zsh, or Fish tab completion")
+	commandLine(out, exe+" ai \"<request>\"", "plan and build with Claude Code, under GOKUB rules and skills")
+	commandLine(out, exe+" ai adopt [path]", "map an existing project so GOKUB generates code that fits it")
 	commandLine(out, exe+" agent init [--provider <agent>]", "create AI agent guidance and MCP files")
 	commandLine(out, exe+" mcp serve", "expose project tools to Codex, Claude, and MCP agents")
 	commandLine(out, exe+" version [--json]", "show version, build provenance, and platform")
@@ -2283,6 +2287,34 @@ func help(args []string, out io.Writer) {
 			recipe := catalog.Recipes[name]
 			commandLine(out, recipe.Name, recipe.Description)
 		}
+	case "ai":
+		commandLine(out, "gokub ai \"<request>\"", "plan the change with Claude Code, then apply it on confirmation")
+		commandLine(out, "gokub ai adopt [path]", "survey an existing project and record .gokub/conventions.md")
+		commandLine(out, "gokub ai rules", "print the rules GOKUB hands the agent on every run")
+		commandLine(out, "gokub ai checks [--run]", "show, or run, the verification suite detected for this project")
+		commandLine(out, "gokub ai adopt --check", "report whether the recorded conventions are still current")
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, p.silver("Flags"))
+		commandLine(out, "--path <dir>", "project directory, default the current one")
+		commandLine(out, "--yes", "skip the plan step and apply directly")
+		commandLine(out, "--model <name>", "Claude model, e.g. opus or sonnet")
+		commandLine(out, "--continue", "continue the previous Claude session in this directory")
+		commandLine(out, "--dry-run", "print the claude command instead of running it")
+		commandLine(out, "--raw", "stream Claude's own output instead of the GOKUB transcript")
+		commandLine(out, "--no-skills", "do not install or refresh the GOKUB agent skills")
+		commandLine(out, "--no-verify", "skip the gofmt, build, vet, and test checks GOKUB runs after applying")
+		commandLine(out, "--repair <n>", "how many times the agent may retry after a failed check, default 1")
+		commandLine(out, "--no-learn", "do not record what a repaired failure taught")
+		commandLine(out, "--once", "stop after one request instead of asking for the next")
+		commandLine(out, "-- <claude flags>", "everything after -- is passed to claude untouched")
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, p.silver("Examples"))
+		commandLine(out, "gokub ai adopt", "map this repository before the first build")
+		commandLine(out, "gokub ai \"add an orders resource with total and status\"", "plan, confirm, build")
+		commandLine(out, "gokub ai --yes \"add pagination to the products list\"", "build without the plan step")
+		commandLine(out, "gokub ai checks --run", "run the project's own verification suite")
+		fmt.Fprintln(out)
+		fmt.Fprintf(out, "  %s\n", p.dim("Requires the Claude Code CLI: npm install -g @anthropic-ai/claude-code"))
 	case "agent":
 		commandLine(out, "gokub agent init [--provider <agent>]", "create AI agent guidance and skills")
 		fmt.Fprintln(out)

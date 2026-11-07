@@ -51,6 +51,7 @@ pkg/                  api · crypto · database (gorm/mongo) · error · httpser
 | 🛡️ **Hardened HTTP** | Timeouts, graceful shutdown, request-id, CORS, secure headers, panic recovery |
 | ❤️ **Health probes** | `/health/live` and a `/health/ready` that pings the database |
 | 🤖 **AI-native** | Choose Codex / Claude / Copilot / Gemini guidance at create time; MCP server included |
+| 🧠 **Vibe-code with rules** | `gokub ai adopt` maps an existing repo, then `gokub ai "add orders"` plans and builds with Claude Code inside *your* layout — GOKUB runs the project's own checks, feeds failures back, and records what they taught |
 | 🧪 **Quality gates** | `gofmt`, `go vet`, `staticcheck`, `golangci-lint`, race tests — all green out of the box |
 
 ## 📦 Install

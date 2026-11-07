@@ -10,7 +10,9 @@ structure and capability state.
 
 ## Workflow
 
-1. Read `gokub.init`, `.gokub.yaml`, and the repository's agent instructions before changing code.
+1. Read `.gokub/conventions.md` when present: it records where code actually lives in this
+   repository and outranks the generated GOKUB layout. Then read `gokub.init`, `.gokub.yaml`,
+   and the repository's agent instructions before changing code.
 2. Run `gokub status`, or call `gokub_project_status` through MCP when available.
 3. Inspect the affected domain, transport, and platform packages before choosing
    where the change belongs.

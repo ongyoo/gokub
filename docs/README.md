@@ -6,6 +6,7 @@ Start with the guide that matches what you are doing.
 |---|---|
 | [Getting started](getting-started.md) | Installation, first project, and first run |
 | [CLI reference](cli-reference.md) | Commands, features, capabilities, and recipes |
+| [AI build](ai-build.md) | `gokub ai`: planning and building with Claude Code under GOKUB rules |
 | [Project templates](project-templates.md) | Monolith, microservices, included stack, and production defaults |
 | [Go version policy](go-versions.md) | Recommended, conservative, custom, and legacy Go baselines |
 | [Custom templates](custom-templates.md) | Importing and maintaining a reusable team template |
