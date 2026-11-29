@@ -1,0 +1,39 @@
+package middleware
+
+import (
+	"strconv"
+
+	"github.com/gofiber/fiber/v2"
+
+	"{{MODULE}}/pkg/resilience"
+)
+
+// RateLimit answers 429 with Retry-After once a key exceeds its rate. A nil
+// key uses c.IP(), the TCP peer unless the app sets ProxyHeader. Only set
+// ProxyHeader together with trusted-proxy checks (EnableTrustedProxyCheck /
+// TrustedProxies); otherwise clients can forge the header and dodge the limit.
+func RateLimit(limiter *resilience.RateLimiter, key func(*fiber.Ctx) string) fiber.Handler {
+	if key == nil {
+		key = func(c *fiber.Ctx) string { return resilience.IPKey(c.IP()) }
+	}
+	return func(c *fiber.Ctx) error {
+		if ok, wait := limiter.Allow(key(c)); !ok {
+			c.Set("Retry-After", strconv.Itoa(resilience.RetryAfterSeconds(wait)))
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"success": false, "errorCode": "RATE_LIMITED", "message": "too many requests"})
+		}
+		return c.Next()
+	}
+}
+
+// Shed answers 503 at once when the in-flight cap is reached.
+func Shed(shedder *resilience.Shedder) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		release, ok := shedder.Acquire()
+		if !ok {
+			c.Set("Retry-After", "1")
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"success": false, "errorCode": "OVERLOADED", "message": "server busy, retry shortly"})
+		}
+		defer release()
+		return c.Next()
+	}
+}

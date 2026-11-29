@@ -52,7 +52,7 @@ func Check(root, targetVersion string) (Plan, error) {
 		}
 		plan.Changes = append(plan.Changes, fmt.Sprintf("generator metadata %s -> %s", current, targetVersion))
 	}
-	if stale := deprecatedFeatures(m.Features); len(stale) > 0 {
+	if stale := DeprecatedFeatures(m.Features); len(stale) > 0 {
 		plan.Changes = append(plan.Changes, "drop deprecated feature entries (now database/messaging): "+strings.Join(stale, ", "))
 	}
 	plan.NeedsUpgrade = len(plan.Changes) > 0
@@ -66,8 +66,9 @@ var deprecatedFeatureSet = map[string]bool{
 	"kafka": true, "rabbitmq": true, "nats": true,
 }
 
-// deprecatedFeatures returns the stale entries present in the feature list.
-func deprecatedFeatures(features []string) []string {
+// DeprecatedFeatures returns the stale entries present in the feature list.
+// Doctor reports the same entries so it never disagrees with upgrade --check.
+func DeprecatedFeatures(features []string) []string {
 	var stale []string
 	for _, f := range features {
 		if deprecatedFeatureSet[f] {

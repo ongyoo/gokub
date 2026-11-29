@@ -224,6 +224,27 @@ func AddFeature(m *Manifest, name string) {
 	m.Features = uniqueSorted(m.Features)
 }
 
+// RecordFeature records a feature in the field that owns it: a database
+// provider goes to Database, a messaging provider to Messaging, anything else to
+// Features. Writing a provider into Features is the deprecated schema-1 shape
+// that upgrade --check flags. With override false an already chosen database or
+// messaging provider is kept (a recipe must not overrule an explicit flag).
+func RecordFeature(m *Manifest, feature string, override bool) {
+	var field *string
+	switch feature {
+	case "postgres", "mongodb":
+		field = &m.Database
+	case "kafka", "rabbitmq", "nats":
+		field = &m.Messaging
+	default:
+		AddFeature(m, feature)
+		return
+	}
+	if override || *field == "" || *field == "none" {
+		*field = feature
+	}
+}
+
 func RemoveFeature(m *Manifest, name string) {
 	next := m.Features[:0]
 	for _, feature := range m.Features {

@@ -106,8 +106,8 @@ func shellQuote(value string) string {
 }
 
 const commands = "init new ai add remove enable disable switch status doctor score graph upgrade update recipe agent template plugin skill mcp completion uninstall version help"
-const features = "auth crud postgres mongodb redis kafka rabbitmq nats grpc cron email websocket otel docker github-actions outbox model"
-const capabilities = "authentication cache database messaging observability infrastructure"
+const features = "auth crud postgres mongodb redis kafka rabbitmq nats grpc cron email websocket otel docker github-actions outbox resilience model"
+const capabilities = "authentication cache database messaging observability resilience infrastructure"
 
 var bashScript = `# bash completion for GOKUB
 _gokub() {

@@ -49,8 +49,9 @@ gokub new api --framework fiber-v2 --database pgx --handler-style result
 gokub new api --features redis,auth,email   # scaffold add-ons + their env vars
 gokub status
 gokub status --json
-gokub context          # compact stack + domains map (token-cheap for AI)
-gokub context --json
+gokub context          # compact stack + domains + packages map (token-cheap for AI)
+gokub context --routes # also list every route found in source
+gokub context --json   # full map: every route with file:line
 gokub doctor
 gokub doctor --json
 gokub score
@@ -87,14 +88,48 @@ provider state without reading environment files. `doctor` checks manifest reada
 and generated project health. JSON output includes a stable summary and individual
 checks, prints no logo, and exits unsuccessfully when any check fails.
 
+Doctor also reports **warnings**: checks that do not fail the run but mean GOKUB
+reads the project wrong. It warns when `go.mod` directly requires a library for a
+capability that `.gokub.yaml` does not record (for example `go-redis` with cache
+off; fix with `gokub enable cache redis --manifest-only`), and it repeats the
+manifest findings of `upgrade --check` (old schema, deprecated `features:`
+entries). `gokub doctor --strict` fails on warnings too; generated CI runs it
+together with `gokub graph --check`.
+
+`context` reads the code, not naming conventions. It lists every package under
+`internal/` and `pkg/` with its package-doc summary, and every HTTP route traced
+statically from where the router is created through `Group("/v1")` calls,
+variables, and the functions the group is passed to (gin, echo, fiber, chi, and
+net/http). A domain's route is the real one (`/api/v1/orders`, not a guess from
+its name); a domain whose routes never reach the router is marked
+`routes not mounted`, and a route whose group prefix cannot be traced is flagged
+as partial instead of guessed. Entity fields come from the struct named like the
+domain in any file of the package.
+
+Doctor compares those routes with the OpenAPI document (`docs/swagger.json` or
+another usual location) and warns about routes missing from the spec and spec
+operations with no route. Health, metrics, and swagger routes are exempt.
+
 `score` measures static project signals across Architecture, Security, Testing, and
-Operations. It returns recommendations for every missed check:
+Operations. It returns recommendations for every missed check. It checks what is
+on disk, not what the code does: 100/100 means the hygiene is in place, not that
+tests pass or the service behaves correctly. The report (and `--json`, under
+`scope` and `not_measured`) says so explicitly. Do not use it as a release gate
+on its own; pair it with `go test -race ./...`, integration tests, and checks
+against a running environment. The Testing category counts integration tests only
+when `_test.go` files exist under `tests/` or carry `//go:build integration`.
 
 ```bash
 gokub score
 gokub score --json
 gokub score --fail-under 80
+gokub score --with-tests            # also run go test ./...; failing tests fail the command
+gokub score --with-tests --integration   # run with -tags integration
 ```
+
+With `--with-tests` the report includes the test run (`tests` in JSON); any
+failing package sets the grade to `Tests failing` and exits non-zero whatever
+the static score.
 
 The JSON mode does not print the terminal logo, so it can be consumed safely by CI
 and automation. Scoring never executes project code. `--fail-under 80` exits with
@@ -188,10 +223,51 @@ gokub disable messaging
 | Database | PostgreSQL, MongoDB |
 | Messaging | Kafka, RabbitMQ, NATS |
 | Observability | OpenTelemetry |
+| Resilience | resilience (stdlib only) |
 | Infrastructure | Docker, GitHub Actions |
 
 When a provider is omitted in an interactive terminal, GOKUB asks you to choose
 with Up/Down and Enter.
+
+Every capability command reports the files it created, modified, or removed.
+Preview first on a project with existing code:
+
+```bash
+gokub enable cache redis --dry-run        # print the diff, write nothing
+gokub enable cache redis --manifest-only  # already wired Redis by hand: record it only
+```
+
+`--dry-run` works on `enable`, `switch`, `disable`, and `recipe add`. It runs the
+change on a scratch copy of the project, so the diff is exact; `go mod tidy` is
+skipped and noted. Generated scaffolds never overwrite an existing file.
+
+Database and messaging providers are recorded in the `database:` and
+`messaging:` fields, never as `features:` entries.
+
+## Resilience
+
+```bash
+gokub add resilience        # or: gokub enable resilience --dry-run
+```
+
+Writes `pkg/resilience` (standard library only, with its own tests) and, in
+framework projects, `RateLimit`/`Shed` middleware in `pkg/middleware/<framework>`:
+
+- `Breaker`: circuit breaker for outbound calls. Half-open admits a bounded
+  number of probes and every probe frees its slot even when it panics or is
+  canceled, so the breaker cannot stick in half-open. Results from calls that
+  started before a state change are ignored.
+- `RateLimiter`: keyed token bucket (per client IP by default) with 429 and
+  `Retry-After`. Per process; it never holds state that matters for money.
+- `Shedder`: caps in-flight requests and answers 503 immediately past the cap.
+- `Readiness`: runs every dependency check concurrently with its own timeout;
+  `server.RegisterHealth(ready.Ready)` makes `/health/ready` cover them all.
+  Optional checks are reported without failing readiness.
+- `Heartbeat`: background workers call `Beat()`; its `Check` fails readiness
+  when a worker stops looping.
+
+Existing files are never overwritten. Wiring is left to you on purpose; the
+snippet is in `pkg/resilience/doc.go`.
 
 ## Recipes
 
@@ -207,6 +283,7 @@ gokub recipe add event-driven
 | `event-driven` | PostgreSQL, Kafka, outbox, OpenTelemetry, Docker, and GitHub Actions |
 
 Recipes update `.gokub.yaml` and generate only missing feature scaffolds.
+Preview with `gokub recipe add <name> --dry-run`.
 
 ## AI Build
 

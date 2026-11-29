@@ -38,6 +38,8 @@ var Features = map[string]Feature{
 	"github-actions": {Name: "github-actions", Capability: "ci",
 		Description: "GitHub Actions build and test workflow"},
 	"outbox": {Name: "outbox", Capability: "messaging", Description: "Transactional outbox scaffold"},
+	"resilience": {Name: "resilience", Capability: "resilience",
+		Description: "Circuit breaker, rate limit, load shedding, dependency readiness, worker heartbeats"},
 }
 
 var Capabilities = map[string]Capability{
@@ -65,6 +67,11 @@ var Capabilities = map[string]Capability{
 		Name:        "messaging",
 		Description: "Async events and background communication",
 		Providers:   []string{"kafka", "rabbitmq", "nats"},
+	},
+	"resilience": {
+		Name:        "resilience",
+		Description: "Stay usable when dependencies fail or load spikes",
+		Providers:   []string{"resilience"},
 	},
 	"observability": {
 		Name:        "observability",

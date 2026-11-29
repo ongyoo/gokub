@@ -17,7 +17,9 @@ verification.
 4. Check that secrets are absent from source, logs, fixtures, and committed env files.
 5. Check request validation, authorization boundaries, safe query construction, and
    generic client-facing internal errors.
-6. Confirm capability and recipe state matches generated files.
+6. Confirm capability and recipe state matches generated files. `gokub doctor`
+   checks this mechanically (manifest vs `go.mod`, stale entries, routes vs
+   OpenAPI); treat every `warn` line as a finding.
 
 ## Execute
 
@@ -28,7 +30,7 @@ gofmt -l .
 go test -race ./...
 go vet ./...
 go build ./...
-gokub doctor
+gokub doctor --strict
 gokub score
 gokub graph
 gokub upgrade --check

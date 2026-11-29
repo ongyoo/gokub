@@ -11,8 +11,8 @@ const (
 	Recommended = "1.26"
 	// SecurityFloor is the lowest patch release of the Recommended line with
 	// every known standard library vulnerability fixed.
-	SecurityFloor = "1.26.10"
-	MinimumCLI    = "1.26.10"
+	SecurityFloor = "1.26.11"
+	MinimumCLI    = "1.26.11"
 )
 
 var (

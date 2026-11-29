@@ -14,7 +14,7 @@
   <a href="https://github.com/ongyoo/gokub/actions/workflows/ci.yml"><img src="https://github.com/ongyoo/gokub/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/ongyoo/gokub/releases/latest"><img src="https://img.shields.io/github/v/release/ongyoo/gokub?display_name=tag&color=00bfe8" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-00bfe8.svg" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/Go-1.26.10%2B-00ADD8?logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Go-1.26.11%2B-00ADD8?logo=go&logoColor=white" alt="Go">
   <img src="https://img.shields.io/badge/frameworks-gin%20%7C%20fiber%20%7C%20echo-3178c6" alt="Frameworks">
 </p>
 
@@ -137,9 +137,11 @@ Run `gokub` inside a project for the command center, or use commands directly:
 | Generate a model from inline JSON | `gokub add model user --json '{"id":1,"name":"Ada"}'` |
 | Add authentication | `gokub add auth` |
 | Enable / switch messaging | `gokub enable messaging kafka` · `gokub switch messaging rabbitmq` |
+| Preview a change first | `gokub enable cache redis --dry-run` |
+| Circuit breaker, rate limit, readiness, heartbeats | `gokub add resilience` |
 | Add AI assistant guidance later | `gokub agent init --provider claude` |
-| Project state & health | `gokub status` · `gokub doctor` |
-| Quality gate & architecture | `gokub score --fail-under 80` · `gokub graph --check` |
+| Project state & health | `gokub status` · `gokub doctor --strict` |
+| Quality gate & architecture | `gokub score --with-tests --fail-under 80` · `gokub graph --check` |
 
 ```bash
 gokub help          # discover everything

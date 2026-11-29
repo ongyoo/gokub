@@ -28,6 +28,10 @@ import (
 %[4]s	httpserver "%[1]s/pkg/httpserver/%[3]s"
 )
 
+// @BasePath /api
+//
+// The base path matches server.API(), so the OpenAPI paths that make docs
+// writes are the real routes (gokub doctor compares the two).
 func main() {
 	cfg := config.Load()
 
@@ -688,7 +692,7 @@ func (h Handler) List(c fiber.Ctx) error {
 		return respondError(c, err)
 	}
 	return c.JSON(api.PaginatedContent[[]%[3]s]{
-		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
+		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: nonNil(items)},
 		Total:       total,
 		Page:        int64(page),
 		PerPage:     int64(pageSize),
@@ -799,6 +803,16 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
+
+// nonNil turns a nil slice into an empty one. encoding/json writes a nil slice
+// as null, and clients that expect an array break on an empty list (a blank
+// screen instead of "no results"). Every list response passes through here.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
 `, module, domain, typeName, requestTypeName(typeName), assign)
 }
 
@@ -865,7 +879,7 @@ func (h Handler) List(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, api.PaginatedContent[[]%[3]s]{
-		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
+		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: nonNil(items)},
 		Total:       total,
 		Page:        int64(page),
 		PerPage:     int64(pageSize),
@@ -985,6 +999,16 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
+
+// nonNil turns a nil slice into an empty one. encoding/json writes a nil slice
+// as null, and clients that expect an array break on an empty list (a blank
+// screen instead of "no results"). Every list response passes through here.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
 `, module, domain, typeName, requestTypeName(typeName), assign)
 }
 
@@ -1048,7 +1072,7 @@ func (h Handler) List(c echo.Context) error {
 		return respondError(c, err)
 	}
 	return c.JSON(http.StatusOK, api.PaginatedContent[[]%[3]s]{
-		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
+		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: nonNil(items)},
 		Total:       total,
 		Page:        int64(page),
 		PerPage:     int64(pageSize),
@@ -1158,6 +1182,16 @@ func totalPages(total int64, pageSize int) int64 {
 		return 0
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
+}
+
+// nonNil turns a nil slice into an empty one. encoding/json writes a nil slice
+// as null, and clients that expect an array break on an empty list (a blank
+// screen instead of "no results"). Every list response passes through here.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
 }
 `, module, domain, typeName, requestTypeName(typeName), assign)
 }
@@ -1392,7 +1426,7 @@ func (h Handler) List(c *fiber.Ctx) error {
 		return respondError(c, err)
 	}
 	return c.JSON(api.PaginatedContent[[]%[3]s]{
-		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: items},
+		APIResponse: api.APIResponse[[]%[3]s]{Success: true, Result: nonNil(items)},
 		Total:       total,
 		Page:        int64(page),
 		PerPage:     int64(pageSize),
@@ -1498,6 +1532,16 @@ func totalPages(total int64, pageSize int) int64 {
 		return 0
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
+}
+
+// nonNil turns a nil slice into an empty one. encoding/json writes a nil slice
+// as null, and clients that expect an array break on an empty list (a blank
+// screen instead of "no results"). Every list response passes through here.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
 }
 `, module, domain, typeName, requestTypeName(typeName), assign)
 }

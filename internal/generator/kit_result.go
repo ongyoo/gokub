@@ -101,7 +101,7 @@ func kitResultHandler(module, framework, domain, typeName, assign string) string
 	}
 
 	listPayload := fmt.Sprintf(`api.PaginatedContent[[]%[1]s]{
-		APIResponse: api.APIResponse[[]%[1]s]{Success: true, Result: items},
+		APIResponse: api.APIResponse[[]%[1]s]{Success: true, Result: nonNil(items)},
 		Total:       total,
 		Page:        int64(q.Page),
 		PerPage:     int64(q.PageSize),
@@ -294,6 +294,16 @@ func totalPages(total int64, pageSize int) int64 {
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
 }
+
+// nonNil turns a nil slice into an empty one. encoding/json writes a nil slice
+// as null, and clients that expect an array break on an empty list (a blank
+// screen instead of "no results"). Every list response passes through here.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
 `,
 		domain, module, typeName, req, t.ctxType, t.reqCtx, t.query, t.param, t.bindReq, t.bindUpd, assign, t.fwImport,
 		t.json("http.StatusOK", listPayload),
@@ -306,7 +316,7 @@ func totalPages(total int64, pageSize int) int64 {
 // kitResultHandlerGin renders the Gin variant, whose handlers return nothing.
 func kitResultHandlerGin(module, domain, typeName, req, assign string, t resultFW) string {
 	listPayload := fmt.Sprintf(`api.PaginatedContent[[]%[1]s]{
-		APIResponse: api.APIResponse[[]%[1]s]{Success: true, Result: items},
+		APIResponse: api.APIResponse[[]%[1]s]{Success: true, Result: nonNil(items)},
 		Total:       total,
 		Page:        int64(q.Page),
 		PerPage:     int64(q.PageSize),
@@ -497,6 +507,16 @@ func totalPages(total int64, pageSize int) int64 {
 		return 0
 	}
 	return (total + int64(pageSize) - 1) / int64(pageSize)
+}
+
+// nonNil turns a nil slice into an empty one. encoding/json writes a nil slice
+// as null, and clients that expect an array break on an empty list (a blank
+// screen instead of "no results"). Every list response passes through here.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
 }
 `, domain, module, typeName, req, assign, listPayload)
 }

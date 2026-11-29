@@ -1,0 +1,203 @@
+package resilience
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// ErrOpen is returned by Breaker.Do when the call is rejected without running.
+var ErrOpen = errors.New("resilience: circuit open")
+
+// State is a circuit breaker state.
+type State int
+
+const (
+	Closed State = iota
+	Open
+	HalfOpen
+)
+
+func (s State) String() string {
+	switch s {
+	case Closed:
+		return "closed"
+	case Open:
+		return "open"
+	case HalfOpen:
+		return "half-open"
+	}
+	return fmt.Sprintf("state(%d)", int(s))
+}
+
+// BreakerConfig tunes a Breaker. Zero values get safe defaults.
+type BreakerConfig struct {
+	Name string
+	// FailureThreshold consecutive failures open the circuit (default 5).
+	FailureThreshold int
+	// OpenTimeout is how long the circuit stays open before probing (default 30s).
+	OpenTimeout time.Duration
+	// HalfOpenProbes is how many probes may run at once in half-open, and how
+	// many must succeed to close again (default 1).
+	HalfOpenProbes int
+	// IsFailure decides which errors count against the dependency. The
+	// default counts every error except context.Canceled (the caller gave up;
+	// the dependency did nothing wrong). Return false for business errors such
+	// as "not found" or validation failures.
+	IsFailure func(error) bool
+	// OnStateChange is called (outside the lock) on every transition; use it
+	// for logs and metrics.
+	OnStateChange func(name string, from, to State)
+	// Now is the clock, replaceable in tests.
+	Now func() time.Time
+}
+
+// Breaker is a circuit breaker. It is safe for concurrent use.
+//
+// Half-open is where breakers usually get stuck: a probe that panics, is
+// canceled, or returns after the state already moved on must still free its
+// slot. Every call carries the generation it started in; results from an
+// older generation are ignored, and each half-open probe releases its slot
+// exactly once whatever its outcome.
+type Breaker struct {
+	cfg BreakerConfig
+
+	mu         sync.Mutex
+	state      State
+	generation uint64
+	failures   int
+	openedAt   time.Time
+	inFlight   int
+	successes  int
+}
+
+// NewBreaker builds a closed breaker.
+func NewBreaker(cfg BreakerConfig) *Breaker {
+	if cfg.FailureThreshold <= 0 {
+		cfg.FailureThreshold = 5
+	}
+	if cfg.OpenTimeout <= 0 {
+		cfg.OpenTimeout = 30 * time.Second
+	}
+	if cfg.HalfOpenProbes <= 0 {
+		cfg.HalfOpenProbes = 1
+	}
+	if cfg.IsFailure == nil {
+		cfg.IsFailure = func(err error) bool { return err != nil && !errors.Is(err, context.Canceled) }
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Breaker{cfg: cfg}
+}
+
+// State reports the current state, applying the open timeout.
+func (b *Breaker) State() State {
+	b.mu.Lock()
+	state, change := b.currentLocked()
+	b.mu.Unlock()
+	b.notify(change)
+	return state
+}
+
+// Do runs fn unless the circuit is open. A panic in fn counts as a failure and
+// is re-raised.
+func (b *Breaker) Do(ctx context.Context, fn func(context.Context) error) (err error) {
+	generation, err := b.before()
+	if err != nil {
+		return err
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			b.after(generation, errors.New("resilience: panic"))
+		}
+	}()
+	err = fn(ctx)
+	finished = true
+	b.after(generation, err)
+	return err
+}
+
+type transition struct {
+	from, to State
+	changed  bool
+}
+
+func (b *Breaker) before() (uint64, error) {
+	b.mu.Lock()
+	state, change := b.currentLocked()
+	var err error
+	switch state {
+	case Open:
+		err = ErrOpen
+	case HalfOpen:
+		if b.inFlight >= b.cfg.HalfOpenProbes {
+			err = ErrOpen
+		} else {
+			b.inFlight++
+		}
+	}
+	generation := b.generation
+	b.mu.Unlock()
+	b.notify(change)
+	return generation, err
+}
+
+func (b *Breaker) after(generation uint64, err error) {
+	b.mu.Lock()
+	var change transition
+	if generation == b.generation {
+		failure := b.cfg.IsFailure(err)
+		switch b.state {
+		case Closed:
+			if failure {
+				b.failures++
+				if b.failures >= b.cfg.FailureThreshold {
+					change = b.setLocked(Open)
+				}
+			} else if err == nil {
+				b.failures = 0
+			}
+		case HalfOpen:
+			b.inFlight-- // always release the probe slot
+			if failure {
+				change = b.setLocked(Open)
+			} else if err == nil {
+				b.successes++
+				if b.successes >= b.cfg.HalfOpenProbes {
+					change = b.setLocked(Closed)
+				}
+			}
+			// A neutral result (e.g. canceled) frees the slot and stays half-open.
+		}
+	}
+	b.mu.Unlock()
+	b.notify(change)
+}
+
+func (b *Breaker) currentLocked() (State, transition) {
+	if b.state == Open && b.cfg.Now().Sub(b.openedAt) >= b.cfg.OpenTimeout {
+		return HalfOpen, b.setLocked(HalfOpen)
+	}
+	return b.state, transition{}
+}
+
+func (b *Breaker) setLocked(to State) transition {
+	from := b.state
+	b.state = to
+	b.generation++
+	b.failures, b.inFlight, b.successes = 0, 0, 0
+	if to == Open {
+		b.openedAt = b.cfg.Now()
+	}
+	return transition{from: from, to: to, changed: from != to}
+}
+
+func (b *Breaker) notify(t transition) {
+	if t.changed && b.cfg.OnStateChange != nil {
+		b.cfg.OnStateChange(b.cfg.Name, t.from, t.to)
+	}
+}

@@ -1,0 +1,137 @@
+package resilience
+
+import (
+	"math"
+	"sync"
+	"time"
+)
+
+// RateLimiter is a keyed token bucket: each key (client IP, API key, user)
+// gets Burst tokens refilled at Rate per second. State is per process; behind
+// several replicas the effective limit is Rate times the replica count.
+//
+// Memory is bounded: idle keys are dropped, and at most MaxKeys are tracked.
+// When a flood of distinct keys (e.g. rotating IPv6 addresses) fills the
+// table, unseen keys are refused until idle keys age out. That fails closed
+// on purpose: an attacker cannot exhaust memory or bypass the limit by
+// rotating keys, at the cost of new clients waiting out the flood.
+type RateLimiter struct {
+	rate    float64
+	burst   float64
+	idle    time.Duration
+	maxKeys int
+	now     func() time.Time
+
+	mu        sync.Mutex
+	buckets   map[string]*bucket
+	lastSweep time.Time
+}
+
+type bucket struct {
+	tokens float64
+	seen   time.Time
+}
+
+// NewRateLimiter allows rate requests per second per key with the given burst.
+func NewRateLimiter(rate float64, burst int) *RateLimiter {
+	if rate <= 0 {
+		rate = 1
+	}
+	if burst <= 0 {
+		burst = 1
+	}
+	return &RateLimiter{rate: rate, burst: float64(burst), idle: 10 * time.Minute, maxKeys: DefaultMaxKeys,
+		now: time.Now, buckets: map[string]*bucket{}}
+}
+
+// DefaultMaxKeys caps how many keys a RateLimiter tracks (~10 MB).
+const DefaultMaxKeys = 100_000
+
+// WithMaxKeys changes the tracked-key cap.
+func (l *RateLimiter) WithMaxKeys(n int) *RateLimiter {
+	if n > 0 {
+		l.mu.Lock()
+		l.maxKeys = n
+		l.mu.Unlock()
+	}
+	return l
+}
+
+// Allow takes one token for key. When it refuses, retryAfter says when the
+// next token will be available.
+func (l *RateLimiter) Allow(key string) (ok bool, retryAfter time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if now.Sub(l.lastSweep) > time.Minute {
+		l.sweepLocked(now)
+	}
+	b, found := l.buckets[key]
+	if !found {
+		if len(l.buckets) >= l.maxKeys && now.Sub(l.lastSweep) > time.Second {
+			l.sweepLocked(now)
+		}
+		if len(l.buckets) >= l.maxKeys {
+			return false, time.Second
+		}
+		b = &bucket{tokens: l.burst, seen: now}
+		l.buckets[key] = b
+	}
+	elapsed := now.Sub(b.seen).Seconds()
+	if elapsed < 0 {
+		elapsed = 0 // a clock step backwards must not drain tokens
+	}
+	b.tokens = math.Min(l.burst, b.tokens+elapsed*l.rate)
+	b.seen = now
+	if b.tokens >= 1 {
+		b.tokens--
+		return true, 0
+	}
+	wait := time.Duration((1 - b.tokens) / l.rate * float64(time.Second))
+	return false, wait
+}
+
+// sweepLocked drops keys idle longer than l.idle. A full bucket refills in
+// burst/rate seconds, so a key idle that long is indistinguishable from new.
+func (l *RateLimiter) sweepLocked(now time.Time) {
+	for k, b := range l.buckets {
+		if now.Sub(b.seen) > l.idle {
+			delete(l.buckets, k)
+		}
+	}
+	l.lastSweep = now
+}
+
+// Shedder caps in-flight work. Past the cap a request is refused at once
+// (503) instead of queueing until every request times out.
+type Shedder struct {
+	slots chan struct{}
+}
+
+// NewShedder allows maxInFlight concurrent requests.
+func NewShedder(maxInFlight int) *Shedder {
+	if maxInFlight <= 0 {
+		maxInFlight = 1
+	}
+	return &Shedder{slots: make(chan struct{}, maxInFlight)}
+}
+
+// Acquire takes a slot without waiting. Call release exactly once when ok.
+func (s *Shedder) Acquire() (release func(), ok bool) {
+	select {
+	case s.slots <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-s.slots }) }, true
+	default:
+		return func() {}, false
+	}
+}
+
+// RetryAfterSeconds rounds a wait up to whole seconds for a Retry-After header.
+func RetryAfterSeconds(wait time.Duration) int {
+	seconds := int(math.Ceil(wait.Seconds()))
+	if seconds < 1 {
+		return 1
+	}
+	return seconds
+}

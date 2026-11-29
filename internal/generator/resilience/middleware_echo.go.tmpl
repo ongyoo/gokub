@@ -1,0 +1,46 @@
+package middleware
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/labstack/echo/v4"
+
+	"{{MODULE}}/pkg/resilience"
+)
+
+// RateLimit answers 429 with Retry-After once a key exceeds its rate. A nil
+// key uses the TCP peer address, which a client cannot forge. Behind a load
+// balancer, set e.IPExtractor = echo.ExtractIPFromXFFHeader(<trust options>)
+// and pass func(c echo.Context) string { return c.RealIP() } instead. (Without
+// an IPExtractor, c.RealIP() reads X-Forwarded-For and X-Real-IP as sent by
+// the client.)
+func RateLimit(limiter *resilience.RateLimiter, key func(echo.Context) string) echo.MiddlewareFunc {
+	if key == nil {
+		key = func(c echo.Context) string { return resilience.ClientIP(c.Request()) }
+	}
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if ok, wait := limiter.Allow(key(c)); !ok {
+				c.Response().Header().Set("Retry-After", strconv.Itoa(resilience.RetryAfterSeconds(wait)))
+				return c.JSON(http.StatusTooManyRequests, map[string]any{"success": false, "errorCode": "RATE_LIMITED", "message": "too many requests"})
+			}
+			return next(c)
+		}
+	}
+}
+
+// Shed answers 503 at once when the in-flight cap is reached.
+func Shed(shedder *resilience.Shedder) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			release, ok := shedder.Acquire()
+			if !ok {
+				c.Response().Header().Set("Retry-After", "1")
+				return c.JSON(http.StatusServiceUnavailable, map[string]any{"success": false, "errorCode": "OVERLOADED", "message": "server busy, retry shortly"})
+			}
+			defer release()
+			return next(c)
+		}
+	}
+}

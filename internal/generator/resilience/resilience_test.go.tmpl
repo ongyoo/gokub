@@ -1,0 +1,301 @@
+package resilience
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
+func (c *clock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+}
+
+var errDown = errors.New("dependency down")
+
+func fail(context.Context) error    { return errDown }
+func succeed(context.Context) error { return nil }
+
+func newTestBreaker(c *clock) *Breaker {
+	return NewBreaker(BreakerConfig{FailureThreshold: 2, OpenTimeout: time.Second, Now: c.Now})
+}
+
+func TestBreakerOpensAndRecovers(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	b := newTestBreaker(c)
+	ctx := context.Background()
+	_ = b.Do(ctx, fail)
+	_ = b.Do(ctx, fail)
+	if b.State() != Open {
+		t.Fatalf("state = %s, want open", b.State())
+	}
+	if err := b.Do(ctx, succeed); !errors.Is(err, ErrOpen) {
+		t.Fatalf("open breaker ran the call: %v", err)
+	}
+	c.Advance(time.Second)
+	if b.State() != HalfOpen {
+		t.Fatalf("state = %s, want half-open", b.State())
+	}
+	if err := b.Do(ctx, succeed); err != nil {
+		t.Fatal(err)
+	}
+	if b.State() != Closed {
+		t.Fatalf("state = %s, want closed after a good probe", b.State())
+	}
+}
+
+func TestBreakerFailedProbeReopens(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	b := newTestBreaker(c)
+	ctx := context.Background()
+	_ = b.Do(ctx, fail)
+	_ = b.Do(ctx, fail)
+	c.Advance(time.Second)
+	_ = b.Do(ctx, fail)
+	if b.State() != Open {
+		t.Fatalf("state = %s, want open after a failed probe", b.State())
+	}
+}
+
+// A canceled or panicking probe must free its slot; otherwise the breaker
+// stays half-open forever and rejects every call.
+func TestBreakerHalfOpenNeverSticks(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	b := newTestBreaker(c)
+	ctx := context.Background()
+	_ = b.Do(ctx, fail)
+	_ = b.Do(ctx, fail)
+	c.Advance(time.Second)
+
+	if err := b.Do(ctx, func(context.Context) error { return context.Canceled }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("probe error = %v", err)
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_ = b.Do(ctx, func(context.Context) error { panic("boom") })
+	}()
+	// The panic counted as a failure and reopened the circuit.
+	if b.State() != Open {
+		t.Fatalf("state = %s, want open after a panicking probe", b.State())
+	}
+	c.Advance(time.Second)
+	if err := b.Do(ctx, succeed); err != nil {
+		t.Fatalf("probe slot leaked, call rejected: %v", err)
+	}
+	if b.State() != Closed {
+		t.Fatalf("state = %s, want closed", b.State())
+	}
+}
+
+func TestBreakerAllowsOneProbeAtATime(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	b := newTestBreaker(c)
+	ctx := context.Background()
+	_ = b.Do(ctx, fail)
+	_ = b.Do(ctx, fail)
+	c.Advance(time.Second)
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error)
+	go func() {
+		done <- b.Do(ctx, func(context.Context) error { close(started); <-release; return nil })
+	}()
+	<-started
+	if err := b.Do(ctx, succeed); !errors.Is(err, ErrOpen) {
+		t.Fatalf("second concurrent probe allowed: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if b.State() != Closed {
+		t.Fatalf("state = %s, want closed", b.State())
+	}
+}
+
+func TestBreakerIgnoresStaleResults(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	b := newTestBreaker(c)
+	ctx := context.Background()
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		_ = b.Do(ctx, func(context.Context) error { close(started); <-release; return nil })
+		close(done)
+	}()
+	<-started
+	_ = b.Do(ctx, fail)
+	_ = b.Do(ctx, fail) // opens while the slow call is in flight
+	close(release)
+	<-done
+	if b.State() != Open {
+		t.Fatalf("a call started before opening closed the circuit: %s", b.State())
+	}
+}
+
+func TestRateLimiterRefills(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	l := NewRateLimiter(1, 2)
+	l.now = c.Now
+	for i := 0; i < 2; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Fatalf("burst request %d refused", i)
+		}
+	}
+	ok, wait := l.Allow("a")
+	if ok || wait <= 0 {
+		t.Fatalf("over-limit request allowed (ok=%v wait=%s)", ok, wait)
+	}
+	if ok, _ := l.Allow("b"); !ok {
+		t.Fatal("keys are not independent")
+	}
+	c.Advance(time.Second)
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("token not refilled")
+	}
+}
+
+func TestShedderCapsInFlight(t *testing.T) {
+	s := NewShedder(1)
+	release, ok := s.Acquire()
+	if !ok {
+		t.Fatal("first acquire refused")
+	}
+	if _, ok := s.Acquire(); ok {
+		t.Fatal("second acquire allowed past the cap")
+	}
+	release()
+	release() // idempotent
+	if _, ok := s.Acquire(); !ok {
+		t.Fatal("slot not released")
+	}
+}
+
+func TestReadinessChecksEveryDependency(t *testing.T) {
+	r := NewReadiness()
+	r.Add("postgres", succeed)
+	r.AddCheck(Check{Name: "cache", Optional: true, Fn: fail})
+	if err := r.Ready(); err != nil {
+		t.Fatalf("optional failure made service unready: %v", err)
+	}
+	r.AddCheck(Check{Name: "psp", Timeout: 20 * time.Millisecond, Fn: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	report := r.Report(context.Background())
+	if report.OK || len(report.Checks) != 3 {
+		t.Fatalf("hung dependency not reported: %+v", report)
+	}
+	if err := r.Ready(); err == nil {
+		t.Fatal("Ready ignored a failing required check")
+	}
+}
+
+func TestHeartbeatGoesStale(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	h := NewHeartbeat("outbox", time.Minute)
+	h.now = c.Now
+	h.Beat()
+	c.Advance(30 * time.Second)
+	if err := h.Check(context.Background()); err != nil {
+		t.Fatalf("fresh heartbeat failed: %v", err)
+	}
+	c.Advance(time.Minute)
+	if err := h.Check(context.Background()); err == nil {
+		t.Fatal("stale heartbeat passed")
+	}
+}
+
+func TestHTTPMiddleware(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	limited := RateLimitHTTP(NewRateLimiter(1, 1), nil)(ok)
+	codes := []int{}
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		limited.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		codes = append(codes, rec.Code)
+	}
+	if codes[0] != http.StatusNoContent || codes[1] != http.StatusTooManyRequests {
+		t.Fatalf("rate limit codes = %v", codes)
+	}
+
+	r := NewReadiness()
+	r.Add("db", fail)
+	rec := httptest.NewRecorder()
+	ReadinessHandler(r).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("readiness code = %d", rec.Code)
+	}
+	if body := rec.Body.String(); body != "{\"status\":\"unavailable\"}\n" {
+		t.Fatalf("readiness leaks details: %s", body)
+	}
+}
+
+func TestRateLimiterBoundsKeys(t *testing.T) {
+	c := &clock{now: time.Unix(0, 0)}
+	l := NewRateLimiter(1, 1).WithMaxKeys(2)
+	l.now = c.Now
+	l.Allow("a")
+	l.Allow("b")
+	if ok, _ := l.Allow("c"); ok {
+		t.Fatal("key table grew past its cap")
+	}
+	c.Advance(11 * time.Minute)
+	if ok, _ := l.Allow("c"); !ok {
+		t.Fatal("idle keys not evicted when the table was full")
+	}
+}
+
+func TestReadinessDoesNotPileUpHungChecks(t *testing.T) {
+	r := NewReadiness()
+	r.CacheTTL = -1 // exercise the in-flight guard, not the cache
+	block := make(chan struct{})
+	defer close(block)
+	var started atomic.Int32
+	r.AddCheck(Check{Name: "hung", Timeout: 10 * time.Millisecond, Fn: func(context.Context) error {
+		started.Add(1)
+		<-block // ignores its context
+		return nil
+	}})
+	for i := 0; i < 5; i++ {
+		_ = r.Report(context.Background())
+	}
+	if n := started.Load(); n != 1 {
+		t.Fatalf("hung check started %d times, want 1", n)
+	}
+}
+
+func TestReadinessCachesReports(t *testing.T) {
+	r := NewReadiness()
+	var calls atomic.Int32
+	r.Add("db", func(context.Context) error { calls.Add(1); return nil })
+	for i := 0; i < 10; i++ {
+		_ = r.Report(context.Background())
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("probe flood ran the check %d times, want 1", n)
+	}
+}
+
+func TestIPKeyCollapsesIPv6(t *testing.T) {
+	if IPKey("2001:db8::1") != IPKey("2001:db8::ffff:1") {
+		t.Fatal("addresses in one /64 got different keys")
+	}
+	if IPKey("2001:db8:0:1::1") == IPKey("2001:db8::1") {
+		t.Fatal("different /64 networks share a key")
+	}
+	if IPKey("203.0.113.7") != "203.0.113.7" {
+		t.Fatalf("ipv4 key = %q", IPKey("203.0.113.7"))
+	}
+}

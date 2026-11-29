@@ -2,10 +2,10 @@
 
 ## Requirements
 
-- Go 1.26.10 or newer for the GOKUB CLI.
+- Go 1.26.11 or newer for the GOKUB CLI.
 - Node.js 22 and npm only when packaging the VS Code extension.
 
-CI verifies the CLI with both the minimum Go 1.26.10 toolchain and the latest
+CI verifies the CLI with both the minimum Go 1.26.11 toolchain and the latest
 Go 1.26 patch release. Generated projects default to Go 1.26 independently; see the
 [Go version policy](go-versions.md).
 

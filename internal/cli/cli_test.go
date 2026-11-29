@@ -266,7 +266,7 @@ func TestNewWizardUsesExampleAPIDefault(t *testing.T) {
 	if !strings.Contains(string(goMod), "module github.com/example/example-api\n") {
 		t.Fatalf("unexpected default go.mod:\n%s", goMod)
 	}
-	if !strings.Contains(string(goMod), "go 1.26.10\n") {
+	if !strings.Contains(string(goMod), "go 1.26.11\n") {
 		t.Fatalf("default project does not use the recommended Go version:\n%s", goMod)
 	}
 }
@@ -318,8 +318,17 @@ func TestEnableAndSwitchCapabilityProvider(t *testing.T) {
 	if strings.Contains(text, "  - kafka\n") {
 		t.Fatalf("manifest still contains kafka:\n%s", text)
 	}
-	if !strings.Contains(text, "  - rabbitmq\n") {
-		t.Fatalf("manifest missing rabbitmq:\n%s", text)
+	// The provider lives in messaging:, never in features (the deprecated shape
+	// that upgrade --check and doctor flag).
+	if strings.Contains(text, "  - rabbitmq\n") {
+		t.Fatalf("manifest records rabbitmq as a deprecated feature entry:\n%s", text)
+	}
+	out.Reset()
+	if err := Run([]string{"doctor"}, bytes.NewBuffer(nil), &out, &out); err != nil {
+		t.Fatalf("doctor failed after enable/switch: %v\n%s", err, out.String())
+	}
+	if strings.Contains(out.String(), "deprecated feature") {
+		t.Fatalf("doctor flags manifest written by enable/switch:\n%s", out.String())
 	}
 	out.Reset()
 	if err := Run([]string{"status"}, bytes.NewBuffer(nil), &out, &out); err != nil {
@@ -761,5 +770,76 @@ func TestGraphCheckJSONFailsOnBoundaryViolation(t *testing.T) {
 	}
 	if analysis.OK || len(analysis.Violations) != 1 || analysis.Violations[0].Type != "boundary" {
 		t.Fatalf("unexpected graph analysis: %+v", analysis)
+	}
+}
+
+func TestEnableDryRunWritesNothingAndManifestOnlyGeneratesNothing(t *testing.T) {
+	t.Setenv("GOKUB_SKIP_INSTALL", "1")
+	temp := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(temp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+	var out bytes.Buffer
+	if err := Run([]string{"new", "pay", "--module", "example.com/pay"}, bytes.NewBuffer(nil), &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(temp, "pay")
+	if err := os.Chdir(project); err != nil {
+		t.Fatal(err)
+	}
+	// A secret right before the appended block lands in the diff context; the
+	// dry run must not print it.
+	envFile, err := os.OpenFile(".env", os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := envFile.WriteString("DB_PASSWORD=supersecret-value\n"); err != nil {
+		t.Fatal(err)
+	}
+	envFile.Close()
+	before, err := takeSnapshot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	if err := Run([]string{"enable", "cache", "redis", "--dry-run"}, bytes.NewBuffer(nil), &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "supersecret-value") || !strings.Contains(out.String(), "DB_PASSWORD=<redacted>") {
+		t.Fatalf("dry run leaked or did not redact .env values:\n%s", out.String())
+	}
+	for _, want := range []string{"internal/redis/redis.go", "+REDIS_ADDR=localhost:6379", "+  - redis", "nothing was written"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("dry run output missing %q:\n%s", want, out.String())
+		}
+	}
+	after, err := takeSnapshot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes := diffSnapshots(before, after); len(changes) != 0 {
+		t.Fatalf("dry run changed files: %+v", changes)
+	}
+
+	out.Reset()
+	if err := Run([]string{"enable", "cache", "redis", "--manifest-only"}, bytes.NewBuffer(nil), &out, &out); err != nil {
+		t.Fatal(err)
+	}
+	after, err = takeSnapshot(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := diffSnapshots(before, after)
+	if len(changes) != 1 || changes[0].path != ".gokub.yaml" || !strings.Contains(string(changes[0].after), "  - redis\n") {
+		t.Fatalf("manifest-only should change only .gokub.yaml: %+v", changes)
+	}
+	if !strings.Contains(out.String(), "modified") || !strings.Contains(out.String(), ".gokub.yaml") {
+		t.Fatalf("real run did not list changed files:\n%s", out.String())
 	}
 }

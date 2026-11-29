@@ -28,6 +28,7 @@ func TestScoreCompleteProject(t *testing.T) {
 		"docker-compose.yml":               "services: {}\n",
 		"Dockerfile":                       "FROM scratch\nUSER 65532\n",
 		".github/workflows/ci.yml":         "go vet ./...\ngo test -race ./...\n",
+		"tests/api_test.go":                "package tests\n",
 	}
 	for path, content := range files {
 		writeScoreFixture(t, root, path, content)

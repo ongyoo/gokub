@@ -1,0 +1,91 @@
+package resilience
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"strconv"
+)
+
+// The net/http middleware below serves chi, net/http, and any router built on
+// http.Handler. Framework projects use pkg/middleware/<framework> instead.
+
+// ClientIP is the default rate-limit key: the connection's remote address,
+// normalized by IPKey. It deliberately ignores X-Forwarded-For, which clients
+// can forge. Behind a load balancer every client then shares the balancer's
+// address (one bucket for everyone): key on the header your proxy sets, and
+// only after the proxy is configured to overwrite it.
+func ClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return IPKey(host)
+}
+
+// IPKey normalizes an IP for rate limiting. IPv6 addresses collapse to their
+// /64 network: one host usually owns a whole /64, so keying on the full
+// address would let it mint 2^64 fresh buckets and never be limited.
+func IPKey(ip string) string {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return ip
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String()
+	}
+	return parsed.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
+// RateLimitHTTP answers 429 with Retry-After once a key exceeds its rate.
+func RateLimitHTTP(limiter *RateLimiter, key func(*http.Request) string) func(http.Handler) http.Handler {
+	if key == nil {
+		key = ClientIP
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if ok, wait := limiter.Allow(key(r)); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(RetryAfterSeconds(wait)))
+				writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ShedHTTP answers 503 at once when the in-flight cap is reached.
+func ShedHTTP(shedder *Shedder) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			release, ok := shedder.Acquire()
+			if !ok {
+				w.Header().Set("Retry-After", "1")
+				writeError(w, http.StatusServiceUnavailable, "OVERLOADED", "server busy, retry shortly")
+				return
+			}
+			defer release()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ReadinessHandler serves a readiness probe. It returns only the verdict:
+// dependency names and errors stay in the logs, not in a public response.
+func ReadinessHandler(readiness *Readiness) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		status, body := http.StatusOK, "ok"
+		if !readiness.Report(r.Context()).OK {
+			status, body = http.StatusServiceUnavailable, "unavailable"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": body})
+	})
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "errorCode": code, "message": message})
+}

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	gokub "github.com/ongyoo/gokub"
 	"github.com/ongyoo/gokub/internal/agentskills"
@@ -792,7 +793,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 	architecture := fs.String("architecture", "clean", "architecture")
 	messaging := fs.String("messaging", "none", "messaging provider")
 	agents := fs.String("agents", "all", "AI coding assistants: all|codex|claude|copilot|gemini|none")
-	features := fs.String("features", "", "comma-separated add-ons: redis,auth,email,otel,cron,websocket,grpc,outbox")
+	features := fs.String("features", "", "comma-separated add-ons: redis,auth,email,otel,cron,websocket,grpc,outbox,resilience")
 	recipe := fs.String("recipe", "", "recipe to apply")
 	module := fs.String("module", "", "Go module path")
 	goVersion := fs.String("go-version", goversion.Recommended, "Go language version (major.minor)")
@@ -848,7 +849,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 		*handlerStyle = prompts.choice("Handler style", []string{"explicit", "result"}, *handlerStyle)
 	}
 	if wizard && !setFlags["features"] {
-		*features = prompts.ask("Add-ons (comma-separated: redis,auth,email,otel,cron,websocket,grpc,outbox — or none)", "none")
+		*features = prompts.ask("Add-ons (comma-separated: redis,auth,email,otel,cron,websocket,grpc,outbox,resilience — or none)", "none")
 	}
 	if wizard && !setFlags["agents"] {
 		*agents = prompts.choice("Vibe coding assistants", []string{"all", "codex", "claude", "copilot", "gemini", "none"}, *agents)
@@ -911,7 +912,7 @@ func runNew(args []string, in io.Reader, out io.Writer) error {
 		}
 		manifest.AddRecipe(&m, r.Name)
 		for _, feature := range r.Features {
-			manifest.AddFeature(&m, feature)
+			manifest.RecordFeature(&m, feature, false)
 		}
 	}
 
@@ -1076,7 +1077,7 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 	if feature == "crud" && name != "" {
 		record = "crud:" + name
 	}
-	manifest.AddFeature(&m, record)
+	manifest.RecordFeature(&m, record, true)
 	if err := manifest.Write(manifest.FileName, m); err != nil {
 		return err
 	}
@@ -1084,6 +1085,9 @@ func runAdd(args []string, in io.Reader, out io.Writer) error {
 		return fmt.Errorf("resolve dependencies: %w", err)
 	}
 	success(out, "added %s", record)
+	if hint := featureHint(feature); hint != "" {
+		fmt.Fprintf(out, "  %s\n", newPalette().dim(hint))
+	}
 	if feature == "crud" && name != "" {
 		p := newPalette()
 		wired, werr := generator.AutoWireDomain(".", name, *authFlag)
@@ -1273,8 +1277,10 @@ func runRemove(args []string, out io.Writer) error {
 }
 
 func runEnable(args []string, in io.Reader, out io.Writer) error {
+	args, dryRun := takeFlag(args, "dry-run")
+	args, manifestOnly := takeFlag(args, "manifest-only")
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gokub enable <capability> [provider]")
+		return fmt.Errorf("usage: gokub enable <capability> [provider] [--dry-run] [--manifest-only]")
 	}
 	capabilityName := args[0]
 	capability, ok := catalog.Capabilities[capabilityName]
@@ -1291,24 +1297,27 @@ func runEnable(args []string, in io.Reader, out io.Writer) error {
 		prompts := newPrompter(in, out, 1)
 		provider = prompts.choice("Provider for "+capabilityName, capability.Providers, capability.Providers[0])
 	}
-	return applyCapabilityProvider(".", capabilityName, provider, false, out)
+	return runProjectChange(out, dryRun, capabilityChange(capabilityName, provider, false, manifestOnly))
 }
 
 func runSwitch(args []string, out io.Writer) error {
+	args, dryRun := takeFlag(args, "dry-run")
+	args, manifestOnly := takeFlag(args, "manifest-only")
 	if len(args) < 2 {
-		return fmt.Errorf("usage: gokub switch <capability> <provider>")
+		return fmt.Errorf("usage: gokub switch <capability> <provider> [--dry-run] [--manifest-only]")
 	}
 	capabilityName := args[0]
 	provider := args[1]
 	if !catalog.ProviderForCapability(capabilityName, provider) {
 		return fmt.Errorf("%q is not a provider for capability %q", provider, capabilityName)
 	}
-	return applyCapabilityProvider(".", capabilityName, provider, true, out)
+	return runProjectChange(out, dryRun, capabilityChange(capabilityName, provider, true, manifestOnly))
 }
 
 func runDisable(args []string, out io.Writer) error {
+	args, dryRun := takeFlag(args, "dry-run")
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gokub disable <capability> [provider]")
+		return fmt.Errorf("usage: gokub disable <capability> [provider] [--dry-run]")
 	}
 	capabilityName := args[0]
 	capability, ok := catalog.Capabilities[capabilityName]
@@ -1323,33 +1332,37 @@ func runDisable(args []string, out io.Writer) error {
 		}
 		remove = []string{provider}
 	}
-	m, err := manifest.Read(manifest.FileName)
-	if err != nil {
-		return fmt.Errorf("run inside a GOKUB project: %w", err)
-	}
-	manifest.RemoveFeatures(&m, remove)
-	switch capabilityName {
-	case "messaging":
-		if len(args) == 1 || contains(remove, m.Messaging) {
-			m.Messaging = "none"
-			generator.UnwireMessaging(".")
-		}
-	case "database":
-		if len(args) == 1 || contains(remove, m.Database) {
-			m.Database = "none"
-		}
-	}
-	if err := manifest.Write(manifest.FileName, m); err != nil {
-		return err
-	}
-	success(out, "disabled %s", capabilityName)
-	return nil
+	all := len(args) == 1
+	return runProjectChange(out, dryRun, projectChange{
+		title: "disabled " + capabilityName,
+		apply: func(root string, _ bool) error {
+			path := filepath.Join(root, manifest.FileName)
+			m, err := manifest.Read(path)
+			if err != nil {
+				return fmt.Errorf("run inside a GOKUB project: %w", err)
+			}
+			manifest.RemoveFeatures(&m, remove)
+			switch capabilityName {
+			case "messaging":
+				if all || contains(remove, m.Messaging) {
+					m.Messaging = "none"
+					generator.UnwireMessaging(root)
+				}
+			case "database":
+				if all || contains(remove, m.Database) {
+					m.Database = "none"
+				}
+			}
+			return manifest.Write(path, m)
+		},
+	})
 }
 
 func runContext(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("context", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	jsonOutput := fs.Bool("json", false, "write the machine-readable project map")
+	showRoutes := fs.Bool("routes", false, "list every route found in source")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -1369,11 +1382,48 @@ func runContext(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "%s\n", p.amber(stack))
 	if len(ctx.Domains) == 0 {
 		fmt.Fprintf(out, "%s\n", p.dim("no domains yet — scaffold one with 'gokub add crud <name> --fields \"...\"'"))
-		return nil
+	} else {
+		fmt.Fprintf(out, "%s\n", p.dim("domains:"))
+		for _, d := range ctx.Domains {
+			route := d.Route
+			switch {
+			case d.Unmounted:
+				route = "(routes not mounted)"
+			case route == "":
+				route = "(no routes)"
+			}
+			fields := "[fields not derivable]"
+			if len(d.Fields) > 0 {
+				fields = "[" + strings.Join(d.Fields, ", ") + "]"
+			}
+			fmt.Fprintf(out, "  %-20s %-24s %s\n", p.silver(d.Path), p.dim(route), p.dim(fields))
+		}
 	}
-	fmt.Fprintf(out, "%s\n", p.dim("domains:"))
-	for _, d := range ctx.Domains {
-		fmt.Fprintf(out, "  %-12s %-16s %s\n", p.silver(d.Name), p.dim(d.Route), p.dim("["+strings.Join(d.Fields, ", ")+"]"))
+	if len(ctx.Packages) > 0 {
+		fmt.Fprintf(out, "%s\n", p.dim(fmt.Sprintf("packages (%d):", len(ctx.Packages))))
+		for _, pkg := range ctx.Packages {
+			fmt.Fprintf(out, "  %-28s %s\n", p.silver(pkg.Path), p.dim(pkg.Doc))
+		}
+	}
+	partial := 0
+	for _, r := range ctx.Routes {
+		if r.Partial {
+			partial++
+		}
+	}
+	summary := fmt.Sprintf("routes: %d found in source", len(ctx.Routes))
+	if partial > 0 {
+		summary += fmt.Sprintf(", %d with an untraced group prefix", partial)
+	}
+	fmt.Fprintf(out, "%s\n", p.dim(summary+"; list them with --routes, or --json for file:line"))
+	if *showRoutes {
+		for _, r := range ctx.Routes {
+			mark := ""
+			if r.Partial {
+				mark = " (prefix unknown)"
+			}
+			fmt.Fprintf(out, "  %-7s %-32s %s\n", r.Method, r.Path+mark, p.dim(fmt.Sprintf("%s:%d", r.File, r.Line)))
+		}
 	}
 	return nil
 }
@@ -1425,7 +1475,42 @@ func runStatus(args []string, out io.Writer) error {
 	return nil
 }
 
-func applyCapabilityProvider(root, capabilityName, provider string, replace bool, out io.Writer) error {
+// featureHint is the next step printed after generating a feature that the
+// user must wire by hand.
+func featureHint(feature string) string {
+	if feature == "resilience" {
+		return "next: wire readiness, rate limit, shedding, and breakers in main; the snippet is in pkg/resilience/doc.go"
+	}
+	return ""
+}
+
+// capabilityChange enables (or, with replace, switches to) a capability
+// provider. manifestOnly records the provider without generating files, for a
+// project that already wired the library by hand (e.g. its own pkg/redisx).
+func capabilityChange(capabilityName, provider string, replace, manifestOnly bool) projectChange {
+	action := "enabled"
+	if replace {
+		action = "switched"
+	}
+	title := fmt.Sprintf("%s %s with %s", action, capabilityName, provider)
+	if manifestOnly {
+		title += " (manifest only)"
+	}
+	next := ""
+	if !manifestOnly {
+		next = featureHint(provider)
+	}
+	return projectChange{
+		title: title,
+		next:  next,
+		tidy:  capabilityName == "messaging" && !manifestOnly,
+		apply: func(root string, tidy bool) error {
+			return applyCapabilityProvider(root, capabilityName, provider, replace, manifestOnly, tidy)
+		},
+	}
+}
+
+func applyCapabilityProvider(root, capabilityName, provider string, replace, manifestOnly, tidy bool) error {
 	m, err := manifest.Read(filepath.Join(root, manifest.FileName))
 	if err != nil {
 		return fmt.Errorf("run inside a GOKUB project: %w", err)
@@ -1434,29 +1519,20 @@ func applyCapabilityProvider(root, capabilityName, provider string, replace bool
 	if replace {
 		manifest.RemoveFeatures(&m, capability.Providers)
 	}
-	if err := generator.AddFeature(root, provider, ""); err != nil {
-		return err
+	if !manifestOnly {
+		if err := generator.AddFeature(root, provider, ""); err != nil {
+			return err
+		}
 	}
-	manifest.AddFeature(&m, provider)
-	switch capabilityName {
-	case "messaging":
-		m.Messaging = provider
-	case "database":
-		m.Database = provider
-	}
+	manifest.RecordFeature(&m, provider, true)
 	if err := manifest.Write(filepath.Join(root, manifest.FileName), m); err != nil {
 		return err
 	}
-	if capabilityName == "messaging" {
+	if tidy {
 		if err := generator.TidyModule(root); err != nil {
 			return fmt.Errorf("resolve dependencies: %w", err)
 		}
 	}
-	action := "enabled"
-	if replace {
-		action = "switched"
-	}
-	success(out, "%s %s with %s", action, capabilityName, provider)
 	return nil
 }
 
@@ -1470,6 +1546,7 @@ func contains(values []string, target string) bool {
 }
 
 func runRecipe(args []string, out io.Writer) error {
+	args, dryRun := takeFlag(args, "dry-run")
 	if len(args) == 0 || args[0] == "list" {
 		section(out, "Recipes")
 		for _, name := range catalog.RecipeNames() {
@@ -1479,68 +1556,86 @@ func runRecipe(args []string, out io.Writer) error {
 		return nil
 	}
 	if args[0] != "add" || len(args) < 2 {
-		return fmt.Errorf("usage: gokub recipe add <name>")
+		return fmt.Errorf("usage: gokub recipe add <name> [--dry-run]")
 	}
 	recipe, ok := catalog.Recipes[args[1]]
 	if !ok {
 		return fmt.Errorf("unknown recipe %q", args[1])
 	}
-	m, err := manifest.Read(manifest.FileName)
-	if err != nil {
-		return fmt.Errorf("run inside a GOKUB project: %w", err)
-	}
-	for _, feature := range recipe.Features {
-		if err := generator.AddFeature(".", feature, ""); err != nil {
-			return err
-		}
-		manifest.AddFeature(&m, feature)
-	}
-	manifest.AddRecipe(&m, recipe.Name)
-	if err := manifest.Write(manifest.FileName, m); err != nil {
-		return err
-	}
-	if err := generator.TidyModule("."); err != nil {
-		return fmt.Errorf("resolve dependencies: %w", err)
-	}
-	success(out, "applied recipe %s", recipe.Name)
-	return nil
+	return runProjectChange(out, dryRun, projectChange{
+		title: "applied recipe " + recipe.Name,
+		tidy:  true,
+		apply: func(root string, tidy bool) error {
+			path := filepath.Join(root, manifest.FileName)
+			m, err := manifest.Read(path)
+			if err != nil {
+				return fmt.Errorf("run inside a GOKUB project: %w", err)
+			}
+			for _, feature := range recipe.Features {
+				if err := generator.AddFeature(root, feature, ""); err != nil {
+					return err
+				}
+				manifest.RecordFeature(&m, feature, true)
+			}
+			manifest.AddRecipe(&m, recipe.Name)
+			if err := manifest.Write(path, m); err != nil {
+				return err
+			}
+			if tidy {
+				if err := generator.TidyModule(root); err != nil {
+					return fmt.Errorf("resolve dependencies: %w", err)
+				}
+			}
+			return nil
+		},
+	})
 }
 
 func runDoctor(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	jsonOutput := fs.Bool("json", false, "write a machine-readable report")
+	strict := fs.Bool("strict", false, "fail on warnings too (manifest drift, stale entries); use in CI")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("usage: gokub doctor [--json]")
+		return fmt.Errorf("usage: gokub doctor [--json] [--strict]")
 	}
 	report := doctor.Analyze(".")
+	result := func() error {
+		if !report.OK {
+			return fmt.Errorf("%d checks failed", report.Failed)
+		}
+		if *strict && report.Warnings > 0 {
+			return fmt.Errorf("%d warning(s) with --strict", report.Warnings)
+		}
+		return nil
+	}
 	if *jsonOutput {
 		content, err := json.MarshalIndent(report, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(out, string(content))
-		if !report.OK {
-			return fmt.Errorf("%d checks failed", report.Failed)
-		}
-		return nil
+		return result()
 	}
 	p := newPalette()
 	section(out, "Doctor")
 	for _, result := range report.Checks {
 		state := p.ok("ok")
-		if !result.OK {
+		switch {
+		case !result.OK:
 			state = p.fail("fail")
+		case result.Warning:
+			state = p.amber("warn")
 		}
-		fmt.Fprintf(out, "  [%s] %-20s %s\n", state, result.Name, p.dim(result.Info))
+		fmt.Fprintf(out, "  [%s] %-24s %s\n", state, result.Name, p.dim(result.Info))
 	}
-	if !report.OK {
-		return fmt.Errorf("%d checks failed", report.Failed)
+	if report.Warnings > 0 {
+		fmt.Fprintf(out, "\n  %s\n", p.amber(fmt.Sprintf("%d warning(s): not failures, but GOKUB tools (status, context, AI rules) read this project wrong until fixed", report.Warnings)))
 	}
-	return nil
+	return result()
 }
 
 func runScore(args []string, out io.Writer) error {
@@ -1548,25 +1643,57 @@ func runScore(args []string, out io.Writer) error {
 	fs.SetOutput(io.Discard)
 	jsonOutput := fs.Bool("json", false, "write machine-readable JSON")
 	failUnder := fs.Int("fail-under", 0, "fail when the score is below this value")
+	withTests := fs.Bool("with-tests", false, "also run go test ./... and fail when tests fail")
+	integration := fs.Bool("integration", false, "with --with-tests, run with -tags integration")
+	testTimeout := fs.Duration("test-timeout", 10*time.Minute, "time limit for --with-tests")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("usage: gokub score [--json] [--fail-under 0-100]")
+		return fmt.Errorf("usage: gokub score [--json] [--fail-under 0-100] [--with-tests [--integration]]")
 	}
 	if *failUnder < 0 || *failUnder > 100 {
 		return fmt.Errorf("--fail-under must be between 0 and 100")
 	}
 	report := doctor.Score(".")
+	if *withTests || *integration {
+		if !*jsonOutput {
+			fmt.Fprintf(out, "%s\n", newPalette().dim("running tests…"))
+		}
+		report.AttachTests(doctor.RunTests(".", *integration, *testTimeout))
+	}
+	verdict := func() error {
+		if report.Tests != nil && !report.Tests.Passed {
+			return fmt.Errorf("tests failed (%s)", report.Tests.Command)
+		}
+		return scoreThresholdError(report.Score, *failUnder)
+	}
 	if *jsonOutput {
 		if err := json.NewEncoder(out).Encode(report); err != nil {
 			return err
 		}
-		return scoreThresholdError(report.Score, *failUnder)
+		return verdict()
 	}
 	p := newPalette()
 	section(out, "Project Score")
-	fmt.Fprintf(out, "  %s %s  %s\n\n", p.amber(strconv.Itoa(report.Score)+"/"+strconv.Itoa(report.Max)), p.silver(report.Grade), scoreBar(report.Score, report.Max))
+	fmt.Fprintf(out, "  %s %s  %s\n", p.amber(strconv.Itoa(report.Score)+"/"+strconv.Itoa(report.Max)), p.silver(report.Grade), scoreBar(report.Score, report.Max))
+	fmt.Fprintf(out, "  %s\n", p.dim("measures "+report.Scope))
+	if t := report.Tests; t != nil {
+		if t.Passed {
+			fmt.Fprintf(out, "  %s %s\n", p.ok("tests pass"), p.dim(fmt.Sprintf("%d package(s), %s", t.Packages, t.Command)))
+		} else {
+			fmt.Fprintf(out, "  %s %s\n", p.fail("tests FAIL"), p.dim(t.Command))
+			for _, pkg := range t.FailedPackages {
+				fmt.Fprintf(out, "    %s %s\n", p.fail("-"), pkg)
+			}
+			if t.Error != "" {
+				for _, line := range strings.Split(t.Error, "\n") {
+					fmt.Fprintf(out, "    %s\n", p.dim(line))
+				}
+			}
+		}
+	}
+	fmt.Fprintln(out)
 	for _, category := range report.Categories {
 		fmt.Fprintf(out, "  %-14s %s %2d/%d\n", category.Name, scoreBar(category.Score, category.Max), category.Score, category.Max)
 	}
@@ -1585,7 +1712,13 @@ func runScore(args []string, out io.Writer) error {
 	if recommendations == 0 {
 		fmt.Fprintf(out, "  %s\n", p.ok("All score checks passed."))
 	}
-	return scoreThresholdError(report.Score, *failUnder)
+	fmt.Fprintln(out)
+	section(out, "Not Measured")
+	for _, item := range report.NotMeasured {
+		fmt.Fprintf(out, "  %s %s\n", p.dim("-"), p.dim(item))
+	}
+	fmt.Fprintf(out, "  %s\n", p.dim("A full score is not a release gate; use tests and real-environment checks for that."))
+	return verdict()
 }
 
 func scoreThresholdError(score, threshold int) error {
@@ -2217,6 +2350,8 @@ func help(args []string, out io.Writer) {
 		commandLine(out, "gokub remove kafka", "")
 	case "enable":
 		commandLine(out, "gokub enable <capability> [provider]", "enable a capability with provider selection")
+		commandLine(out, "--dry-run", "show the diff of every file it would create or edit; write nothing")
+		commandLine(out, "--manifest-only", "record an already hand-wired provider in .gokub.yaml; generate nothing")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, p.silver("Capabilities"))
 		for _, name := range catalog.CapabilityNames() {
@@ -2228,8 +2363,11 @@ func help(args []string, out io.Writer) {
 		commandLine(out, "gokub enable messaging", "")
 		commandLine(out, "gokub enable messaging kafka", "")
 		commandLine(out, "gokub enable authentication", "")
+		commandLine(out, "gokub enable cache redis --dry-run", "")
+		commandLine(out, "gokub enable cache redis --manifest-only", "")
 	case "disable":
 		commandLine(out, "gokub disable <capability> [provider]", "disable a capability or provider")
+		commandLine(out, "--dry-run", "show the diff; write nothing")
 		fmt.Fprintln(out, p.dim("Generated files are kept for review."))
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, p.silver("Examples"))
@@ -2238,6 +2376,8 @@ func help(args []string, out io.Writer) {
 		commandLine(out, "gokub disable cache", "")
 	case "switch":
 		commandLine(out, "gokub switch <capability> <provider>", "replace a capability provider")
+		commandLine(out, "--dry-run", "show the diff; write nothing")
+		commandLine(out, "--manifest-only", "record the new provider without generating files")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, p.silver("Examples"))
 		commandLine(out, "gokub switch messaging rabbitmq", "")

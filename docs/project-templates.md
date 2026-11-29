@@ -36,7 +36,7 @@ docker-compose.yml            local multi-service environment
 
 ## Included Go Stack
 
-New projects default to Go 1.26, with `go.mod` pinned to the Go 1.26.10 security floor.
+New projects default to Go 1.26, with `go.mod` pinned to the Go 1.26.11 security floor.
 The wizard also accepts a custom team version. See the
 [Go version policy](go-versions.md) before selecting an older release.
 

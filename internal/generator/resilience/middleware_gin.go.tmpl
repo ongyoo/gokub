@@ -1,0 +1,45 @@
+package middleware
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+
+	"{{MODULE}}/pkg/resilience"
+)
+
+// RateLimit answers 429 with Retry-After once a key exceeds its rate. A nil
+// key uses c.RemoteIP(), the TCP peer, which a client cannot forge. Behind a
+// load balancer every request then shares the proxy's IP: call
+// router.SetTrustedProxies with your proxy ranges and pass
+// func(c *gin.Context) string { return c.ClientIP() } instead. (gin trusts
+// every proxy by default, so c.ClientIP() is forgeable via X-Forwarded-For
+// until SetTrustedProxies is configured.)
+func RateLimit(limiter *resilience.RateLimiter, key func(*gin.Context) string) gin.HandlerFunc {
+	if key == nil {
+		key = func(c *gin.Context) string { return resilience.IPKey(c.RemoteIP()) }
+	}
+	return func(c *gin.Context) {
+		if ok, wait := limiter.Allow(key(c)); !ok {
+			c.Header("Retry-After", strconv.Itoa(resilience.RetryAfterSeconds(wait)))
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"success": false, "errorCode": "RATE_LIMITED", "message": "too many requests"})
+			return
+		}
+		c.Next()
+	}
+}
+
+// Shed answers 503 at once when the in-flight cap is reached.
+func Shed(shedder *resilience.Shedder) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		release, ok := shedder.Acquire()
+		if !ok {
+			c.Header("Retry-After", "1")
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"success": false, "errorCode": "OVERLOADED", "message": "server busy, retry shortly"})
+			return
+		}
+		defer release()
+		c.Next()
+	}
+}

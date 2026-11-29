@@ -1,0 +1,211 @@
+package resilience
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Check is one dependency probe. Optional checks are reported but never make
+// the service unready (e.g. a cache the service can run without).
+type Check struct {
+	Name     string
+	Timeout  time.Duration
+	Optional bool
+	Fn       func(context.Context) error
+}
+
+// CheckResult is the outcome of one probe.
+type CheckResult struct {
+	Name     string `json:"name"`
+	OK       bool   `json:"ok"`
+	Optional bool   `json:"optional,omitempty"`
+	// Error is for logs only. It stays out of JSON because driver errors
+	// often carry hosts, users, or DSN fragments.
+	Error      string `json:"-"`
+	DurationMS int64  `json:"durationMs"`
+}
+
+// Report is a readiness verdict over every check.
+type Report struct {
+	OK     bool          `json:"ok"`
+	Checks []CheckResult `json:"checks"`
+}
+
+// Readiness runs every registered dependency check concurrently, each with
+// its own timeout, so one hung dependency cannot hang the probe. A check that
+// ignores its context keeps running after the timeout; Readiness never starts
+// a second copy of it while the first is still running, so a hung dependency
+// cannot pile up goroutines probe after probe.
+//
+// Probes are also cached for CacheTTL (default 1s) and concurrent callers
+// share one run, so flooding an unauthenticated /health/ready endpoint cannot
+// multiply load on the database.
+type Readiness struct {
+	mu     sync.RWMutex
+	checks []*registered
+
+	// CacheTTL is how long a report is reused; zero means the default 1s,
+	// a negative value disables caching.
+	CacheTTL time.Duration
+
+	runMu    sync.Mutex
+	cached   Report
+	cachedAt time.Time
+}
+
+type registered struct {
+	Check
+	running atomic.Bool
+}
+
+// NewReadiness returns an empty registry (ready until a check is added).
+func NewReadiness() *Readiness { return &Readiness{} }
+
+// Add registers a required check with the default 2s timeout.
+func (r *Readiness) Add(name string, fn func(context.Context) error) {
+	r.AddCheck(Check{Name: name, Fn: fn})
+}
+
+// AddCheck registers a check with explicit options.
+func (r *Readiness) AddCheck(check Check) {
+	if check.Timeout <= 0 {
+		check.Timeout = 2 * time.Second
+	}
+	r.mu.Lock()
+	r.checks = append(r.checks, &registered{Check: check})
+	r.mu.Unlock()
+	r.runMu.Lock()
+	r.cachedAt = time.Time{} // a new check invalidates the cached verdict
+	r.runMu.Unlock()
+}
+
+// Report returns the readiness verdict, reusing a report younger than
+// CacheTTL.
+func (r *Readiness) Report(ctx context.Context) Report {
+	ttl := r.CacheTTL
+	if ttl == 0 {
+		ttl = time.Second
+	}
+	r.runMu.Lock()
+	defer r.runMu.Unlock()
+	if ttl > 0 && !r.cachedAt.IsZero() && time.Since(r.cachedAt) < ttl {
+		return r.cached
+	}
+	report := r.run(ctx)
+	r.cached, r.cachedAt = report, time.Now()
+	return report
+}
+
+func (r *Readiness) run(ctx context.Context) Report {
+	r.mu.RLock()
+	checks := append([]*registered(nil), r.checks...)
+	r.mu.RUnlock()
+	results := make([]CheckResult, len(checks))
+	var wg sync.WaitGroup
+	for i, check := range checks {
+		wg.Add(1)
+		go func(i int, check *registered) {
+			defer wg.Done()
+			results[i] = runCheck(ctx, check)
+		}(i, check)
+	}
+	wg.Wait()
+	report := Report{OK: true, Checks: results}
+	for _, result := range results {
+		if !result.OK && !result.Optional {
+			report.OK = false
+		}
+	}
+	sort.Slice(report.Checks, func(i, j int) bool { return report.Checks[i].Name < report.Checks[j].Name })
+	return report
+}
+
+func runCheck(parent context.Context, check *registered) (result CheckResult) {
+	start := time.Now()
+	result = CheckResult{Name: check.Name, Optional: check.Optional}
+	if !check.running.CompareAndSwap(false, true) {
+		result.Error = "previous probe still running (dependency hung)"
+		return result
+	}
+	ctx, cancel := context.WithTimeout(parent, check.Timeout)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		defer check.running.Store(false)
+		defer func() {
+			if p := recover(); p != nil {
+				done <- fmt.Errorf("panic: %v", p)
+			}
+		}()
+		done <- check.Fn(ctx)
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		err = fmt.Errorf("timed out after %s", check.Timeout)
+	}
+	result.DurationMS = time.Since(start).Milliseconds()
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+	result.OK = true
+	return result
+}
+
+// Ready fits RegisterHealth(func() error): nil when every required check
+// passes, else an error naming the failing ones (log it; do not return its
+// text to callers).
+func (r *Readiness) Ready() error {
+	report := r.Report(context.Background())
+	if report.OK {
+		return nil
+	}
+	var failed []string
+	for _, result := range report.Checks {
+		if !result.OK && !result.Optional {
+			failed = append(failed, result.Name+": "+result.Error)
+		}
+	}
+	return fmt.Errorf("not ready: %s", strings.Join(failed, "; "))
+}
+
+// Heartbeat proves a background worker (outbox relay, consumer, scheduler) is
+// still looping. The worker calls Beat each iteration; Check fails when the
+// last beat is older than maxAge. A new heartbeat gets maxAge to first beat.
+type Heartbeat struct {
+	name   string
+	maxAge time.Duration
+	now    func() time.Time
+	last   atomic.Int64
+}
+
+// NewHeartbeat creates a heartbeat that goes stale after maxAge without Beat.
+func NewHeartbeat(name string, maxAge time.Duration) *Heartbeat {
+	h := &Heartbeat{name: name, maxAge: maxAge, now: time.Now}
+	h.last.Store(h.now().UnixNano())
+	return h
+}
+
+// Name is the heartbeat's name, handy as the readiness check name.
+func (h *Heartbeat) Name() string { return h.name }
+
+// Beat records that the worker is alive.
+func (h *Heartbeat) Beat() { h.last.Store(h.now().UnixNano()) }
+
+// Age is the time since the last beat.
+func (h *Heartbeat) Age() time.Duration { return h.now().Sub(time.Unix(0, h.last.Load())) }
+
+// Check is a readiness check: it fails when the worker stopped beating.
+func (h *Heartbeat) Check(context.Context) error {
+	if age := h.Age(); age > h.maxAge {
+		return fmt.Errorf("%s: no heartbeat for %s (max %s)", h.name, age.Round(time.Second), h.maxAge)
+	}
+	return nil
+}

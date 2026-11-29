@@ -26,10 +26,35 @@ type ScoreCategory struct {
 }
 
 type ScoreReport struct {
-	Score      int             `json:"score"`
-	Max        int             `json:"max"`
-	Grade      string          `json:"grade"`
-	Categories []ScoreCategory `json:"categories"`
+	Score       int             `json:"score"`
+	Max         int             `json:"max"`
+	Grade       string          `json:"grade"`
+	Scope       string          `json:"scope"`
+	NotMeasured []string        `json:"not_measured"`
+	Tests       *TestRun        `json:"tests,omitempty"`
+	Categories  []ScoreCategory `json:"categories"`
+}
+
+// AttachTests records a test run. Failing tests override the grade: a clean
+// layout with failing tests is not "Excellent".
+func (r *ScoreReport) AttachTests(run TestRun) {
+	r.Tests = &run
+	if run.Passed {
+		r.NotMeasured = r.NotMeasured[1:] // tests now measured
+		return
+	}
+	r.Grade = "Tests failing"
+}
+
+// ScoreScope states what the score is, so a 100 is never read as "ready".
+const ScoreScope = "static project hygiene: files, config, and wiring that exist on disk; no code is executed"
+
+// scoreNotMeasured lists what a perfect score still says nothing about.
+var scoreNotMeasured = []string{
+	"whether tests pass (run go test -race ./... and your integration suite)",
+	"runtime behavior: API responses, UI, timeouts, retries, failure modes",
+	"deployment and network behavior (containers, proxies, DNS)",
+	"business rules and data correctness",
 }
 
 // Score evaluates static project signals without executing project code.
@@ -52,7 +77,7 @@ func Score(root string) ScoreReport {
 		),
 		category("Testing",
 			scoreCheck("Go tests", treeHas(root, "", func(path string) bool { return strings.HasSuffix(path, "_test.go") }), "Add focused unit or transport tests."),
-			scoreCheck("Test workspace", isDir(filepath.Join(root, "tests")), "Add a tests directory for integration and acceptance tests."),
+			scoreCheck("Integration tests", hasIntegrationTests(root), "Add integration tests under tests/ (or files tagged //go:build integration) that exercise real dependencies."),
 			scoreCheck("Continuous integration", isDir(filepath.Join(root, ".github", "workflows")), "Add a CI workflow under .github/workflows."),
 			scoreCheck("Race detector", treeContentHas(root, ".github/workflows", "go test -race"), "Run go test -race ./... in CI."),
 			scoreCheck("Static analysis", treeContentHas(root, ".github/workflows", "go vet"), "Run go vet ./... in CI."),
@@ -65,12 +90,24 @@ func Score(root string) ScoreReport {
 			scoreCheck("Structured logging", goTreeHas(root, "log/slog") || goTreeHas(root, "sirupsen/logrus"), "Use structured logging for operational events."),
 		),
 	}
-	report := ScoreReport{Max: len(categories) * 5 * pointsPerCheck, Categories: categories}
+	report := ScoreReport{Max: len(categories) * 5 * pointsPerCheck, Scope: ScoreScope,
+		NotMeasured: append([]string(nil), scoreNotMeasured...), Categories: categories}
 	for _, item := range categories {
 		report.Score += item.Score
 	}
 	report.Grade = grade(report.Score)
 	return report
+}
+
+// hasIntegrationTests reports Go test files under tests/ or anywhere behind an
+// integration build tag. An empty tests/ directory does not count.
+func hasIntegrationTests(root string) bool {
+	if treeHas(root, "tests", func(path string) bool { return strings.HasSuffix(path, "_test.go") }) {
+		return true
+	}
+	return treeHas(root, "", func(path string) bool {
+		return strings.HasSuffix(path, "_test.go") && fileHas(path, "//go:build integration")
+	})
 }
 
 func cleanDependencies(root string) bool {

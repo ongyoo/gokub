@@ -17,7 +17,7 @@ func TestPolicy(t *testing.T) {
 		t.Fatalf("GoModVersion(1.24) = %q", got)
 	}
 	for version, want := range map[string]bool{
-		"1.26.10": false, "1.26.11": false, "1.27": false, "1.27.3": false,
+		"1.26.11": false, "1.26.12": false, "1.26.10": true, "1.27": false, "1.27.3": false,
 		"1.26.9": true, "1.26": true, "1.26rc1": true, "1.25.13": true, "1.22": true,
 		"": false, "not-a-version": false,
 	} {
@@ -27,7 +27,7 @@ func TestPolicy(t *testing.T) {
 	}
 	for content, want := range map[string]string{
 		"module a\n\ngo 1.26.3\n":                       "1.26.3",
-		"module a\n\ngo 1.26\n\ntoolchain go1.26.10\n":  "1.26.10",
+		"module a\n\ngo 1.26\n\ntoolchain go1.26.11\n":  "1.26.11",
 		"module a\n\ngo 1.26.3\n\ntoolchain go1.26.4\n": "1.26.3",
 	} {
 		if got := EffectiveGoMod(content); got != want {

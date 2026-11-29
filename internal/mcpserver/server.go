@@ -148,7 +148,7 @@ func tools() []tool {
 			"database":      map[string]any{"type": "string", "enum": []string{"postgres", "pgx", "mongodb", "none"}},
 			"messaging":     map[string]any{"type": "string", "enum": []string{"none", "rabbitmq", "kafka", "nats"}},
 			"handler_style": map[string]any{"type": "string", "enum": []string{"explicit", "result"}, "description": "explicit Go handlers (default) or result/railway style."},
-			"features":      map[string]any{"type": "string", "description": "Comma-separated add-ons scaffolded with their env vars: redis,auth,email,otel,cron,websocket,grpc,outbox."},
+			"features":      map[string]any{"type": "string", "description": "Comma-separated add-ons scaffolded with their env vars: redis,auth,email,otel,cron,websocket,grpc,outbox,resilience."},
 		}, "name", "module")},
 		{Name: "gokub_init", Description: "Adopt the current Go project: detect framework/database/messaging from go.mod, write .gokub.yaml, and install agent skills without touching source.", InputSchema: object(map[string]any{
 			"framework": map[string]any{"type": "string", "description": "Optional framework override."},
@@ -420,7 +420,7 @@ func callTool(root string, call toolCall) (string, error) {
 			if err := generator.AddFeature(root, feature, ""); err != nil {
 				return "", err
 			}
-			manifest.AddFeature(&m, feature)
+			manifest.RecordFeature(&m, feature, true)
 		}
 		manifest.AddRecipe(&m, recipe.Name)
 		if err := manifest.Write(filepath.Join(root, manifest.FileName), m); err != nil {

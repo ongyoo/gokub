@@ -93,10 +93,35 @@ func projectSummary(root string) string {
 			if fields == "" {
 				fields = "fields not derivable"
 			}
-			fmt.Fprintf(&b, "    %s %s (%s)\n", domain.Name, domain.Route, fields)
+			route := domain.Route
+			if domain.Unmounted {
+				route = "(routes not mounted)"
+			} else if route == "" {
+				route = "(no routes)"
+			}
+			fmt.Fprintf(&b, "    %s %s (%s)\n", domain.Path, route, fields)
 		}
+		other := []string{}
+		for _, pkg := range ctx.Packages {
+			if !isDomainPath(ctx, pkg.Path) {
+				other = append(other, pkg.Path)
+			}
+		}
+		if len(other) > 0 {
+			fmt.Fprintf(&b, "- other packages: %s\n", strings.Join(other, ", "))
+		}
+		b.WriteString("- run `gokub context --json` for every route with file:line\n")
 	}
 	return b.String()
+}
+
+func isDomainPath(ctx projectcontext.Context, path string) bool {
+	for _, domain := range ctx.Domains {
+		if domain.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 // rules returns the behavioral contract, with the adopted-project rule promoted
